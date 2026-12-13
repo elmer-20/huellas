@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private Views.ConflictosView? _conflictosView;
     private Views.AdminConfigView? _adminView;
     private Views.ExamDayView? _examView;
-    private Views.ExamTransferView? _examTransfer;
 
     // Current nav button
     private Button? _activeNav;
@@ -90,7 +89,7 @@ public partial class MainWindow : Window
         _identifyView = null; _verifyView = null; _compareView = null;
         _importView = null; _postulantesView = null; _procesosView = null;
         _observadasView = null; _auditoriaView = null; _archivosView = null;
-        _conflictosView = null; _adminView = null; _examView = null; _examTransfer = null;
+        _conflictosView = null; _adminView = null; _examView = null;
         if (selected != null) NavigateTo(destination);
     }
 
@@ -124,7 +123,7 @@ public partial class MainWindow : Window
         {
             foreach (var item in new[] { NavDashboard, NavRegistro, NavEnroll, NavIdentify, NavVerify,
                          NavCompare, NavImport, NavPostulantes, NavProcesos, NavObservadas, NavAuditoria,
-                         NavArchivos, NavConflictos, NavAdmin, NavPreparacion })
+                         NavArchivos, NavConflictos, NavAdmin })
                 item.Visibility = Visibility.Collapsed;
             NavExam.Visibility = Visibility.Visible;
             NavPreparacionLocal.Visibility = App.UserRol == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -135,7 +134,6 @@ public partial class MainWindow : Window
         else if (App.UserRol == 1)
         {
             NavAdmin.Visibility = Visibility.Visible;
-            NavPreparacion.Visibility = Visibility.Visible;
             NavProcesos.Visibility = Visibility.Visible;
             NavImport.Visibility = Visibility.Visible;
             NavObservadas.Visibility = Visibility.Visible;
@@ -246,7 +244,7 @@ public partial class MainWindow : Window
             return;
         }
         // Vistas solo para administradores (id_rol 1)
-        if ((view == "admin" || view == "procesos" || view == "import" || view == "observadas" || view == "auditoria" || view == "archivos" || view == "conflictos" || view == "preparacion") && App.UserRol != 1)
+        if ((view == "admin" || view == "procesos" || view == "import" || view == "observadas" || view == "auditoria" || view == "archivos" || view == "conflictos") && App.UserRol != 1)
         {
             MessageBox.Show("Acceso denegado: solo administradores (id_rol 1)", "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (_activeNav != null) _activeNav.Style = (Style)FindResource("SidebarItemActive");
@@ -290,7 +288,6 @@ public partial class MainWindow : Window
         "exam" => _examView ??= new Views.ExamDayView(_scanner, _backend),
         "preparacionlocal" => new Views.OfflinePreparationView(),
         "redlocal" => new Views.LocalLanView(),
-        "preparacion" => _examTransfer ??= new Views.ExamTransferView(_backend),
         _ => _dashboardView ??= new Views.DashboardView(_backend),
     };
 
@@ -313,7 +310,6 @@ public partial class MainWindow : Window
         "exam" => "Examen",
         "preparacionlocal" => "Preparación local",
         "redlocal" => "Red local",
-        "preparacion" => "Preparación de examen",
         _ => view
     };
 
@@ -389,7 +385,6 @@ public partial class MainWindow : Window
         NavArchivos.Style = (Style)FindResource("SidebarItem");
         NavConflictos.Style = (Style)FindResource("SidebarItem");
         NavAdmin.Style = (Style)FindResource("SidebarItem");
-        NavPreparacion.Style = (Style)FindResource("SidebarItem");
             NavExam.Style = (Style)FindResource("SidebarItem");
 
         Button? nav = view switch
@@ -409,7 +404,6 @@ public partial class MainWindow : Window
             "conflictos" => NavConflictos,
             "admin" => NavAdmin,
             "exam" => NavExam,
-            "preparacion" => NavPreparacion,
             _ => null
         };
         if (nav != null)
