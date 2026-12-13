@@ -29,6 +29,8 @@ class ExamAssignment(Base):
     nombres: Mapped[str] = mapped_column(String(400))
     pabellon: Mapped[str] = mapped_column(String(120))
     aula: Mapped[str] = mapped_column(String(120))
+    asiento: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    modalidad: Mapped[str | None] = mapped_column(String(120), nullable=True)
     programa: Mapped[str] = mapped_column(String(250))
     foto_b64: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
     lote: Mapped[str] = mapped_column(String(36))

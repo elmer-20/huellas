@@ -17,12 +17,13 @@
       <DataGrid x:Name="Postulantes" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"
                 EnableRowVirtualization="True" MaxHeight="340" SelectionChanged="SeleccionarPostulante"/>
       <TextBlock Text="Agregar o editar postulante" Style="{StaticResource TextLabel}" Margin="0,14,0,5"/>
-      <UniformGrid Columns="5">
+      <UniformGrid Columns="6">
        <StackPanel Margin="0,0,6,0"><TextBlock Text="DNI" Style="{StaticResource TextLabel}"/><TextBox x:Name="Dni" MaxLength="8"/></StackPanel>
        <StackPanel Margin="0,0,6,0"><TextBlock Text="Nombres completos" Style="{StaticResource TextLabel}"/><TextBox x:Name="Nombres" MaxLength="240"/></StackPanel>
        <StackPanel Margin="0,0,6,0"><TextBlock Text="Programa" Style="{StaticResource TextLabel}"/><TextBox x:Name="Programa" MaxLength="240"/></StackPanel>
        <StackPanel Margin="0,0,6,0"><TextBlock Text="Pabellón" Style="{StaticResource TextLabel}"/><TextBox x:Name="Pabellon" MaxLength="120"/></StackPanel>
-       <StackPanel><TextBlock Text="Aula" Style="{StaticResource TextLabel}"/><TextBox x:Name="Aula" MaxLength="120"/></StackPanel>
+       <StackPanel Margin="0,0,6,0"><TextBlock Text="Aula" Style="{StaticResource TextLabel}"/><TextBox x:Name="Aula" MaxLength="120"/></StackPanel>
+       <StackPanel><TextBlock Text="Asiento" Style="{StaticResource TextLabel}"/><TextBox x:Name="Asiento" MaxLength="20"/></StackPanel>
       </UniformGrid>
       <WrapPanel Margin="0,10,0,0">
        <Button Content="Nuevo postulante" Click="NuevoPostulante" Style="{StaticResource BtnSecondary}"/>
@@ -32,7 +33,7 @@
     </TabItem>
     <TabItem Header="Distribución de aulas">
      <StackPanel Margin="14">
-      <TextBlock Text="Importa el Excel de pabellones y aulas, revisa las filas y confirma para guardarlas en el padrón local." Style="{StaticResource TextSubheader}" TextWrapping="Wrap"/>
+      <TextBlock Text="Importa DNI, pabellón, aula y asiento. Los nombres se sincronizan con el padrón por DNI." Style="{StaticResource TextSubheader}" TextWrapping="Wrap"/>
       <WrapPanel Margin="0,10">
        <Button Content="Cargar y validar Excel" Click="CargarExcel" Style="{StaticResource BtnPrimary}"/>
        <Button x:Name="GuardarDistribucion" Content="Confirmar filas válidas" Click="ConfirmarExcel" IsEnabled="False" Style="{StaticResource BtnSecondary}" Margin="8,0,0,0"/>

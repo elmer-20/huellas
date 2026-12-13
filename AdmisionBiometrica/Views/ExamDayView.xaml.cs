@@ -161,7 +161,7 @@ public partial class ExamDayView : UserControl
         Captured.Source = Reference.Source = Photo.Source = null;
         Comparisons.ItemsSource = null;
         FullName.Text = "";
-        Identity.Text = Program.Text = Location.Text = CandidateAlert.Text = "";
+        Identity.Text = Modality.Text = Program.Text = Location.Text = Seat.Text = CandidateAlert.Text = "";
         PhotoStatus.Text = "Foto de inscripción";
         ReferenceStatus.Text = "";
         DetectedFinger.Text = "Mano y dedo: se identifican automáticamente";
@@ -299,6 +299,8 @@ public partial class ExamDayView : UserControl
                 else if (Photo.Source == null)
                     PhotoStatus.Text = "Foto no disponible para esta inscripción.";
                 if (S(profile, "programa").Length > 0) Program.Text = "Programa de estudios: " + S(profile, "programa");
+                if (S(profile, "modalidad").Length > 0) Modality.Text = S(profile, "modalidad");
+                if (S(profile, "asiento").Length > 0) Seat.Text = S(profile, "asiento");
                 CandidateAlert.Text = S(profile, "alerta");
             }
             catch (OperationCanceledException) { }
@@ -319,11 +321,11 @@ public partial class ExamDayView : UserControl
         _profileCts = null;
         FullName.Text = S(candidate, "nombres");
         var dni = S(candidate, "dni");
-        var inscripcion = S(candidate, "estado_admision");
-        Identity.Text = $"DNI {dni} · {S(candidate, "proceso")}" +
-            (inscripcion.Length > 0 ? $" · {inscripcion}" : "");
+        Identity.Text = dni;
+        Modality.Text = S(candidate, "modalidad") is { Length: > 0 } modality ? modality : "No disponible";
         Program.Text = "Programa de estudios: " + (S(candidate, "programa") is { Length: > 0 } program ? program : "Pendiente de completar");
         Location.Text = $"Pabellón: {S(candidate, "pabellon")}     Aula: {S(candidate, "aula")}";
+        Seat.Text = S(candidate, "asiento");
         CandidateAlert.Text = S(candidate, "alerta");
         var photo = S(candidate, "foto_b64");
         // Usar la misma API de fotos que el panel de postulantes, filtrada por proceso.
@@ -341,7 +343,7 @@ public partial class ExamDayView : UserControl
             }
         }
         // Completar solo con una foto vinculada a esta inscripción, nunca con la foto global por DNI.
-        if (enrich && !App.OfflineExamMode && (photo.Length == 0 || S(candidate, "programa").Length == 0))
+        if (enrich && !App.OfflineExamMode && (photo.Length == 0 || S(candidate, "programa").Length == 0 || S(candidate, "modalidad").Length == 0))
         {
             try
             {
@@ -350,6 +352,8 @@ public partial class ExamDayView : UserControl
                 if (S(profile, "foto_b64") is { Length: > 0 } enrichedPhoto) photo = enrichedPhoto;
                 CandidateAlert.Text = S(profile, "alerta");
                 if (S(profile, "programa").Length > 0) Program.Text = "Programa de estudios: " + S(profile, "programa");
+                if (S(profile, "modalidad").Length > 0) Modality.Text = S(profile, "modalidad");
+                if (S(profile, "asiento").Length > 0) Seat.Text = S(profile, "asiento");
             }
             catch (Exception ex) { CandidateAlert.Text = ex.Message; }
         }
@@ -382,7 +386,7 @@ public partial class ExamDayView : UserControl
         if (result.TryGetProperty("candidato", out var person) && person.ValueKind == JsonValueKind.Object)
         {
             await ShowPerson(person, !automatic);
-            if (automatic && (S(person, "foto_b64").Length == 0 || S(person, "programa").Length == 0))
+            if (automatic && (S(person, "foto_b64").Length == 0 || S(person, "programa").Length == 0 || S(person, "modalidad").Length == 0))
                 QueueProfile(person);
         }
         if (result.TryGetProperty("referencias", out var references)) ShowComparisons(result, references);
@@ -462,6 +466,8 @@ public partial class ExamDayView : UserControl
             ["programa"] = candidate.Programa,
             ["pabellon"] = candidate.Pabellon,
             ["aula"] = candidate.Aula,
+            ["asiento"] = candidate.Asiento,
+            ["modalidad"] = candidate.Modalidad,
             ["foto_b64"] = candidate.FotoB64,
             ["alerta"] = candidate.Incidente ? "Este postulante tiene un incidente pendiente." : "",
             ["huellas_inscripcion"] = candidate.Huellas.Where(print => print.ProcesoId == package.Info.ProcesoId)
@@ -532,7 +538,7 @@ public partial class ExamDayView : UserControl
         _profileCts?.Cancel();
         Photo.Source = Reference.Source = null;
         FullName.Text = "Datos del postulante";
-        Identity.Text = Program.Text = Location.Text = CandidateAlert.Text = "";
+        Identity.Text = Modality.Text = Program.Text = Location.Text = Seat.Text = CandidateAlert.Text = "";
         ReferenceStatus.Text = "";
         string dni = ManualDni.Text.Trim();
         if (dni.Length != 8 || !dni.All(c => c >= '0' && c <= '9'))
@@ -742,7 +748,7 @@ public partial class ExamDayView : UserControl
     {
         Captured.Source = Reference.Source = Photo.Source = null;
         FirstPrintStatus.Text = ReferenceStatus.Text = "Buscando huellas de inscripción...";
-        FullName.Text = "Buscando..."; Identity.Text = Program.Text = Location.Text = CandidateAlert.Text = "";
+        FullName.Text = "Buscando..."; Identity.Text = Modality.Text = Program.Text = Location.Text = Seat.Text = CandidateAlert.Text = "";
         JsonElement person;
         try
         {
@@ -816,20 +822,23 @@ public partial class ExamDayView : UserControl
                 var errors = new List<string>();
                 if (!IsDni(row.Dni)) errors.Add("DNI debe tener ocho dígitos.");
                 if (!seen.Add(row.Dni)) errors.Add("DNI duplicado en el Excel.");
-                if (row.Nombres.Length == 0) errors.Add("Faltan nombres completos.");
                 if (row.Pabellon.Length == 0) errors.Add("Falta pabellón.");
                 if (row.Aula.Length == 0) errors.Add("Falta aula.");
-                if (row.Programa.Length == 0) errors.Add("Falta programa de estudios.");
+                if (row.Asiento.Length == 0 || row.Asiento.Length > 20 || !row.Asiento.All(char.IsDigit))
+                    errors.Add("Asiento debe ser un número de hasta 20 dígitos.");
+                string names = "", program = row.Programa;
                 try
                 {
                     var person = Offline!.Find(row.Dni);
-                    if (!SameName(row.Nombres, person.Nombres)) errors.Add("Los nombres no corresponden al padrón descargado.");
+                    names = person.Nombres;
+                    if (program.Length == 0) program = person.Programa;
                 }
                 catch (InvalidOperationException) { errors.Add("DNI no inscrito en el proceso descargado."); }
+                if (program.Length == 0) errors.Add("Falta programa de estudios en el padrón.");
                 bool valid = errors.Count == 0;
-                if (valid) _offlineValidDistribution.Add(row);
-                preview.Add(new { Fila = row.Number, Dni = row.Dni, Nombres = row.Nombres, Programa = row.Programa,
-                    Pabellon = row.Pabellon, Aula = row.Aula, Error = valid ? "Válido" : string.Join(" | ", errors) });
+                if (valid) _offlineValidDistribution.Add(row with { Asiento = row.Asiento.PadLeft(2, '0'), Programa = program });
+                preview.Add(new { Fila = row.Number, Dni = row.Dni, Nombres = names, Programa = program,
+                    Pabellon = row.Pabellon, Aula = row.Aula, Asiento = row.Asiento, Error = valid ? "Válido" : string.Join(" | ", errors) });
             }
             _validRows = _offlineValidDistribution.Count;
             ImportSummary.Text = $"{Path.GetFileName(dialog.FileName)} · {_validRows} válidos · {rows.Count - _validRows} con errores. Se guardará en este equipo.";
@@ -844,7 +853,8 @@ public partial class ExamDayView : UserControl
         ImportSummary.Text = $"{Path.GetFileName(dialog.FileName)} · {_validRows} válidos · {S(result, "errores")} con errores. Las filas con errores no se habilitarán.";
         PreviewRows.ItemsSource = result.GetProperty("filas").EnumerateArray().Select(r => new {
             Fila = S(r, "fila"), Dni = S(r, "dni"), Nombres = S(r, "nombres"), Programa = S(r, "programa"),
-            Pabellon = S(r, "pabellon"), Aula = S(r, "aula"), Error = B(r, "valido") ? "Válido" : S(r, "error") }).ToList();
+            Pabellon = S(r, "pabellon"), Aula = S(r, "aula"), Asiento = S(r, "asiento"),
+            Error = B(r, "valido") ? "Válido" : S(r, "error") }).ToList();
         CommitExcel.IsEnabled = _validRows > 0;
         Status.Text = "Revise la vista previa. Todavía no se ha guardado la distribución.";
     });
@@ -858,7 +868,7 @@ public partial class ExamDayView : UserControl
                 "Confirmar distribución local", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             { Status.Text = "Importación cancelada."; return; }
             foreach (var row in _offlineValidDistribution)
-                Offline!.UpdateAssignment(row.Dni, row.Programa, row.Pabellon, row.Aula);
+                Offline!.UpdateAssignment(row.Dni, row.Programa, row.Pabellon, row.Aula, row.Asiento);
             Status.Text = $"{_offlineValidDistribution.Count} asignaciones guardadas localmente.";
             _offlineValidDistribution.Clear();
             _validRows = 0;
@@ -873,18 +883,6 @@ public partial class ExamDayView : UserControl
         _previewId = null; CommitExcel.IsEnabled = false;
     });
 
-    private static bool SameName(string left, string right)
-    {
-        static string NormalizeName(string value)
-        {
-            string decomposed = value.Trim().ToUpperInvariant().Normalize(System.Text.NormalizationForm.FormD);
-            return string.Concat(decomposed.Where(character =>
-                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark
-                && char.IsLetterOrDigit(character)));
-        }
-        return NormalizeName(left) == NormalizeName(right);
-    }
-
     private async void LoadRecords(object sender, RoutedEventArgs e) => await Run(async () =>
     {
         if (App.OfflineExamMode)
@@ -893,8 +891,9 @@ public partial class ExamDayView : UserControl
             AttendanceRows.ItemsSource = package.GetAttendances().Select(a =>
             {
                 string name = "";
-                try { name = package.Find(a.Dni).Nombres; } catch (InvalidOperationException) { }
-                return new { Dni = a.Dni, Nombres = name, Control = a.Canal,
+                string modality = "", seat = "";
+                try { var candidate = package.Find(a.Dni); name = candidate.Nombres; modality = candidate.Modalidad; seat = candidate.Asiento; } catch (InvalidOperationException) { }
+                return new { Dni = a.Dni, Modalidad = modality, Nombres = name, Asiento = seat, Control = a.Canal,
                     Condicion = a.Condicion,
                     Fecha = LocalDate(a.Fecha.ToString("O")), Usuario = a.Usuario };
             }).ToList();
@@ -908,7 +907,8 @@ public partial class ExamDayView : UserControl
         var result = await _backend.ExamGetAsync($"{ProcessId}/records");
         await RefreshAttendanceCountsAsync();
         AttendanceRows.ItemsSource = result.GetProperty("asistencias").EnumerateArray().Select(a => new {
-            Dni = S(a, "dni"), Nombres = S(a, "nombres"), Control = S(a, "canal"), Condicion = S(a, "condicion"),
+            Dni = S(a, "dni"), Modalidad = S(a, "modalidad"), Nombres = S(a, "nombres"),
+            Asiento = S(a, "asiento"), Control = S(a, "canal"), Condicion = S(a, "condicion"),
             Fecha = LocalDate(S(a, "fecha")), Usuario = S(a, "actor") }).ToList();
         IncidentRows.ItemsSource = result.GetProperty("incidentes").EnumerateArray().Select(i => new IncidentItem(
             S(i, "control_id"), S(i, "dni"), S(i, "estado"), S(i, "motivo"), S(i, "actor"), LocalDate(S(i, "fecha")))).ToList();

@@ -90,6 +90,8 @@ def create_sqlite_roster(path, manifest, candidates, operators):
                 programa TEXT NOT NULL,
                 pabellon TEXT NOT NULL,
                 aula TEXT NOT NULL,
+                asiento TEXT NOT NULL DEFAULT '',
+                modalidad TEXT NOT NULL DEFAULT '',
                 incidente INTEGER NOT NULL,
                 foto BLOB NOT NULL
             ) WITHOUT ROWID;
@@ -98,17 +100,18 @@ def create_sqlite_roster(path, manifest, candidates, operators):
                 nombres TEXT NOT NULL,
                 programa TEXT NOT NULL,
                 pabellon TEXT NOT NULL,
-                aula TEXT NOT NULL
+                aula TEXT NOT NULL,
+                asiento TEXT NOT NULL DEFAULT ''
             ) WITHOUT ROWID;
             CREATE TABLE huellas (dni TEXT PRIMARY KEY, datos BLOB NOT NULL) WITHOUT ROWID;
             CREATE TABLE imagenes_huellas (ruta TEXT PRIMARY KEY, datos BLOB NOT NULL) WITHOUT ROWID;
             CREATE TRIGGER registrar_distribucion_local
-            AFTER UPDATE OF nombres, programa, pabellon, aula ON postulantes
+            AFTER UPDATE OF nombres, programa, pabellon, aula, asiento ON postulantes
             WHEN OLD.nombres <> NEW.nombres OR OLD.programa <> NEW.programa
-              OR OLD.pabellon <> NEW.pabellon OR OLD.aula <> NEW.aula
+              OR OLD.pabellon <> NEW.pabellon OR OLD.aula <> NEW.aula OR OLD.asiento <> NEW.asiento
             BEGIN
-                INSERT OR REPLACE INTO distribucion_local (dni, nombres, programa, pabellon, aula)
-                VALUES (NEW.dni, NEW.nombres, NEW.programa, NEW.pabellon, NEW.aula);
+                INSERT OR REPLACE INTO distribucion_local (dni, nombres, programa, pabellon, aula, asiento)
+                VALUES (NEW.dni, NEW.nombres, NEW.programa, NEW.pabellon, NEW.aula, NEW.asiento);
             END;
         """)
         for user, stored_credential, access in operators:
@@ -125,9 +128,10 @@ def create_sqlite_roster(path, manifest, candidates, operators):
             dni = candidate["dni"]
             prints = candidate["huellas"]
             photo = base64.b64decode(candidate["foto_b64"], validate=True)
-            db.execute("INSERT INTO postulantes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            db.execute("INSERT INTO postulantes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (dni, candidate["nombres"], candidate["proceso"], candidate["programa"],
-                        candidate["pabellon"], candidate["aula"], int(candidate["incidente"]), photo))
+                        candidate["pabellon"], candidate["aula"], candidate.get("asiento", ""),
+                        candidate.get("modalidad", ""), int(candidate["incidente"]), photo))
             if prints:
                 templates = []
                 for item in prints:

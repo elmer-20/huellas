@@ -69,11 +69,12 @@ def read_xlsx(data: bytes):
                 raise ValueError("El archivo está vacío.")
             aliases = {"DNI": "dni", "NOMBRES": "nombres", "NOMBRES COMPLETOS": "nombres",
                        "APELLIDOS Y NOMBRES": "nombres", "PABELLON": "pabellon", "AULA": "aula",
+                       "ASIENTO": "asiento", "NRO ASIENTO": "asiento", "NUMERO DE ASIENTO": "asiento",
                        "PROGRAMA": "programa", "PROGRAMA DE ESTUDIOS": "programa"}
             headers = {column: aliases.get(normalize(value)) for column, value in rows[0][1].items()}
-            required = {"dni", "nombres", "pabellon", "aula"}
+            required = {"dni", "pabellon", "aula", "asiento"}
             if not required <= set(headers.values()):
-                raise ValueError("Columnas requeridas: DNI, Nombres completos, Pabellón, Aula. Programa de estudios es opcional si ya existe en la inscripción.")
+                raise ValueError("Columnas requeridas: DNI, Pabellón, Aula y Asiento. Los nombres se completan desde el padrón por DNI.")
             if len([v for v in headers.values() if v]) != len(set(v for v in headers.values() if v)):
                 raise ValueError("Hay encabezados duplicados.")
             return [dict(fila=number, **{name: cells.get(col, "") for col, name in headers.items() if name})

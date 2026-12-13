@@ -118,7 +118,7 @@
    </TabItem>
    <TabItem x:Name="DistributionTab" Header="Distribución de aulas" Visibility="Collapsed">
     <StackPanel Margin="16">
-     <TextBlock Text="Solo administrador · DNI, Nombres completos, Pabellón y Aula. Complete Programa de estudios si no está disponible en la inscripción. El archivo se aplica al proceso seleccionado." TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+     <TextBlock Text="Solo administrador · Ingrese DNI, Pabellón, Aula y número de asiento. Los nombres y la modalidad se sincronizan desde el sistema por DNI. Complete Programa de estudios si no está disponible en la inscripción." TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
      <WrapPanel Margin="0,16">
       <Button Content="Descargar plantilla Excel" Click="DownloadTemplate" Style="{StaticResource BtnSecondary}"/>
       <Button Content="Cargar Excel y validar" Click="PreviewExcel" Style="{StaticResource BtnPrimary}" Margin="10,0"/>
@@ -128,9 +128,10 @@
      <DataGrid x:Name="PreviewRows" IsReadOnly="True" AutoGenerateColumns="False" MaxHeight="420" Margin="0,12,0,0">
       <DataGrid.Columns>
        <DataGridTextColumn Header="Fila" Binding="{Binding Fila}"/><DataGridTextColumn Header="DNI" Binding="{Binding Dni}"/>
-       <DataGridTextColumn Header="Nombres completos" Binding="{Binding Nombres}" Width="2*"/>
+       <DataGridTextColumn Header="Nombres y apellidos del sistema" Binding="{Binding Nombres}" Width="2*"/>
        <DataGridTextColumn Header="Programa" Binding="{Binding Programa}" Width="*"/>
        <DataGridTextColumn Header="Pabellón" Binding="{Binding Pabellon}"/><DataGridTextColumn Header="Aula" Binding="{Binding Aula}"/>
+       <DataGridTextColumn Header="Asiento" Binding="{Binding Asiento}"/>
        <DataGridTextColumn Header="Validación" Binding="{Binding Error}" Width="2*"/>
       </DataGrid.Columns>
      </DataGrid>
@@ -283,6 +284,10 @@
      <Border Style="{StaticResource CandidateField}">
       <TextBlock x:Name="Identity" Style="{StaticResource CandidateFieldValue}"/>
      </Border>
+     <TextBlock Text="Modalidad" Style="{StaticResource TextLabel}"/>
+     <Border Style="{StaticResource CandidateField}">
+      <TextBlock x:Name="Modality" Style="{StaticResource CandidateFieldValue}"/>
+     </Border>
      <TextBlock Text="Programa de estudios" Style="{StaticResource TextLabel}"/>
      <Border Style="{StaticResource CandidateField}">
       <TextBlock x:Name="Program" Style="{StaticResource CandidateFieldValue}"/>
@@ -290,6 +295,10 @@
      <TextBlock Text="Ubicación asignada" Style="{StaticResource TextLabel}"/>
      <Border Style="{StaticResource CandidateField}">
       <TextBlock x:Name="Location" Style="{StaticResource CandidateFieldValue}"/>
+     </Border>
+     <TextBlock Text="Asiento" Style="{StaticResource TextLabel}"/>
+     <Border Style="{StaticResource CandidateField}">
+      <TextBlock x:Name="Seat" Style="{StaticResource CandidateFieldValue}"/>
      </Border>
      <TextBlock x:Name="CandidateAlert" TextWrapping="Wrap" Foreground="{DynamicResource WarningFg}" FontSize="12"/>
     </StackPanel>

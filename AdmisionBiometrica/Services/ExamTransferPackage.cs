@@ -32,9 +32,10 @@ internal sealed class ExamTransferPackage : IDisposable
     private sealed record OperatorAccess(Guid PaqueteId, string Usuario, string Operador, string ClaveResultados,
         string ClavePadron, string Rol = "operador");
     internal sealed record Candidate(string Dni, string Nombres, string Proceso, string Programa,
-        string Pabellon, string Aula, string? FotoB64, bool Incidente, Print[] Huellas);
+        string Pabellon, string Aula, string? FotoB64, bool Incidente, Print[] Huellas,
+        string Asiento = "", string Modalidad = "");
     internal sealed record CandidateSummary(string Dni, string Nombres, string Programa, string Pabellon,
-        string Aula, bool TieneFoto, int CantidadHuellas);
+        string Aula, string Asiento, string Modalidad, bool TieneFoto, int CantidadHuellas);
     internal sealed record LocalOperator(string Usuario, string Nombre, string Rol, bool Activo);
     internal sealed record Print(int Id, int? ProcesoId, string Mano, string Dedo, string PlantillaB64,
         string? ImagenPath = null);
@@ -44,7 +45,8 @@ internal sealed class ExamTransferPackage : IDisposable
     internal sealed record Incident(Guid Id, string Dni, DateTimeOffset Fecha, string Estado,
         string Motivo, string Usuario, string CapturaB64, string? ResultadoJson = null,
         string? Resolucion = null, string? ResolucionMotivo = null, string Mano = "", string Dedo = "");
-    private sealed record Assignment(string Nombres, string Programa, string Pabellon, string Aula);
+    private sealed record Assignment(string Nombres, string Programa, string Pabellon, string Aula,
+        string Asiento = "", string Modalidad = "");
 
     internal Manifest Info { get; private set; }
     internal int Count => _sqlite is null ? _candidates.Count : Info.Inscritos;
@@ -143,7 +145,7 @@ internal sealed class ExamTransferPackage : IDisposable
             if (access is not null)
                 Info = Info with { PaqueteId = access.PaqueteId, Usuario = access.Usuario,
                     Operador = access.Operador, ClaveResultados = access.ClaveResultados, Rol = access.Rol };
-            if ((sqlite ? Info.Version is not (3 or 4 or 5 or 6) : Info.Version != (shared ? 2 : 1)) ||
+            if ((sqlite ? Info.Version is not (3 or 4 or 5 or 6 or 7) : Info.Version != (shared ? 2 : 1)) ||
                 !string.Equals(Info.Usuario, user, StringComparison.Ordinal))
                 throw new InvalidDataException("El paquete no corresponde a este usuario.");
             _resultKey = Convert.FromBase64String(Info.ClaveResultados);
@@ -151,7 +153,7 @@ internal sealed class ExamTransferPackage : IDisposable
                 !double.IsFinite(Info.Umbral) || Info.Umbral <= 0 ||
                 Info.Rol is not ("operador" or "administrador"))
                 throw new InvalidDataException("El paquete contiene una configuración inválida.");
-            if (sqlite && Info.Version is 4 or 5 or 6 && access is not null)
+            if (sqlite && Info.Version is 4 or 5 or 6 or 7 && access is not null)
             {
                 EnsureLocalOperatorMetadata(user, access);
                 using var enabled = _sqlite!.CreateCommand();
@@ -232,22 +234,27 @@ internal sealed class ExamTransferPackage : IDisposable
     }
 
     internal IReadOnlyList<CandidateSummary> GetCandidateSummaries() => GetCandidates().Select(person =>
-        new CandidateSummary(person.Dni, person.Nombres, person.Programa, person.Pabellon, person.Aula,
+        new CandidateSummary(person.Dni, person.Nombres, person.Programa, person.Pabellon, person.Aula, person.Asiento, person.Modalidad,
             !string.IsNullOrWhiteSpace(person.FotoB64), person.Huellas.Length)).ToArray();
 
-    internal void SaveCandidate(string dni, string name, string program, string building, string room, bool create)
+    internal void SaveCandidate(string dni, string name, string program, string building, string room, string seat, bool create)
     {
-        if (_sqlite is null || Info.Version is not (4 or 5 or 6)) throw new InvalidOperationException("La edición local requiere un padrón SQLite versión 4 o posterior.");
+        if (_sqlite is null || Info.Version is not (4 or 5 or 6 or 7)) throw new InvalidOperationException("La edición local requiere un padrón SQLite versión 4 o posterior.");
         if (!IsDni(dni)) throw new InvalidOperationException("El DNI debe tener ocho dígitos.");
         if (name.Trim().Length is 0 or > 240 || program.Trim().Length > 240 || building.Trim().Length > 120 || room.Trim().Length > 120)
             throw new InvalidOperationException("Revise los nombres, programa, pabellón y aula.");
+        seat = seat.Trim();
+        if (seat.Length > 0 && (seat.Length > 20 || !seat.All(char.IsDigit)))
+            throw new InvalidOperationException("El asiento debe tener hasta 20 dígitos.");
+        if (seat.Length == 1) seat = seat.PadLeft(2, '0');
         if (!create) _ = Find(dni);
         using var transaction = _sqlite.BeginTransaction();
         using var command = _sqlite.CreateCommand(); command.Transaction = transaction;
         if (create)
         {
-            command.CommandText = "INSERT INTO postulantes(dni,nombres,proceso,programa,pabellon,aula,incidente,foto) " +
-                "VALUES($dni,$nombres,$proceso,$programa,$pabellon,$aula,0,$foto)";
+            command.CommandText = Info.Version >= 7
+                ? "INSERT INTO postulantes(dni,nombres,proceso,programa,pabellon,aula,asiento,incidente,foto) VALUES($dni,$nombres,$proceso,$programa,$pabellon,$aula,$asiento,0,$foto)"
+                : "INSERT INTO postulantes(dni,nombres,proceso,programa,pabellon,aula,incidente,foto) VALUES($dni,$nombres,$proceso,$programa,$pabellon,$aula,0,$foto)";
             command.Parameters.AddWithValue("$dni", dni);
             command.Parameters.AddWithValue("$proceso", Info.Proceso);
             command.Parameters.AddWithValue("$foto", Info.Version >= 5
@@ -255,13 +262,16 @@ internal sealed class ExamTransferPackage : IDisposable
         }
         else
         {
-            command.CommandText = "UPDATE postulantes SET nombres=$nombres,programa=$programa,pabellon=$pabellon,aula=$aula WHERE dni=$dni";
+            command.CommandText = Info.Version >= 7
+                ? "UPDATE postulantes SET nombres=$nombres,programa=$programa,pabellon=$pabellon,aula=$aula,asiento=$asiento WHERE dni=$dni"
+                : "UPDATE postulantes SET nombres=$nombres,programa=$programa,pabellon=$pabellon,aula=$aula WHERE dni=$dni";
             command.Parameters.AddWithValue("$dni", dni);
         }
         command.Parameters.AddWithValue("$nombres", name.Trim());
         command.Parameters.AddWithValue("$programa", program.Trim());
         command.Parameters.AddWithValue("$pabellon", building.Trim());
         command.Parameters.AddWithValue("$aula", room.Trim());
+        if (Info.Version >= 7) command.Parameters.AddWithValue("$asiento", seat);
         command.ExecuteNonQuery();
         if (create)
         {
@@ -303,7 +313,7 @@ internal sealed class ExamTransferPackage : IDisposable
 
     internal void SaveLocalOperator(string user, string name, string oldPassword, string password, string role, bool active)
     {
-        if (_sqlite is null || Info.Version is not (4 or 5 or 6)) throw new InvalidOperationException("La gestión local de cuentas requiere un padrón SQLite versión 4 o posterior.");
+        if (_sqlite is null || Info.Version is not (4 or 5 or 6 or 7)) throw new InvalidOperationException("La gestión local de cuentas requiere un padrón SQLite versión 4 o posterior.");
         user = user.Trim().ToLowerInvariant(); name = name.Trim();
         if (!System.Text.RegularExpressions.Regex.IsMatch(user, @"\A[a-z0-9][a-z0-9_.-]{1,63}\z") || name.Length is 0 or > 160)
             throw new InvalidOperationException("Ingrese un usuario local válido y un nombre de hasta 160 caracteres.");
@@ -377,43 +387,50 @@ internal sealed class ExamTransferPackage : IDisposable
         finally { CryptographicOperations.ZeroMemory(userKey); CryptographicOperations.ZeroMemory(salt); }
     }
 
-    internal void UpdateAssignment(string dni, string program, string building, string room)
+    internal void UpdateAssignment(string dni, string program, string building, string room, string seat)
     {
         var candidate = Find(dni);
-        if (_sqlite is not null && Info.Version is 4 or 5 or 6)
+        if (_sqlite is not null && Info.Version is 4 or 5 or 6 or 7)
         {
             using var transaction = _sqlite.BeginTransaction();
             using var update = _sqlite.CreateCommand();
             update.Transaction = transaction;
-            update.CommandText = "UPDATE postulantes SET programa = $programa, pabellon = $pabellon, aula = $aula WHERE dni = $dni";
+            update.CommandText = Info.Version >= 7
+                ? "UPDATE postulantes SET programa = $programa, pabellon = $pabellon, aula = $aula, asiento = $asiento WHERE dni = $dni"
+                : "UPDATE postulantes SET programa = $programa, pabellon = $pabellon, aula = $aula WHERE dni = $dni";
             update.Parameters.AddWithValue("$programa", program);
             update.Parameters.AddWithValue("$pabellon", building);
             update.Parameters.AddWithValue("$aula", room);
+            if (Info.Version >= 7) update.Parameters.AddWithValue("$asiento", seat);
             update.Parameters.AddWithValue("$dni", dni);
             if (update.ExecuteNonQuery() != 1) throw new InvalidOperationException("El DNI no existe en el padrón local.");
             using var journal = _sqlite.CreateCommand();
             journal.Transaction = transaction;
-            journal.CommandText = "INSERT INTO distribucion_local VALUES ($dni, $nombres, $programa, $pabellon, $aula) " +
-                "ON CONFLICT(dni) DO UPDATE SET nombres=excluded.nombres, programa=excluded.programa, " +
-                "pabellon=excluded.pabellon, aula=excluded.aula";
+            journal.CommandText = Info.Version >= 7
+                ? "INSERT INTO distribucion_local (dni,nombres,programa,pabellon,aula,asiento) VALUES ($dni,$nombres,$programa,$pabellon,$aula,$asiento) " +
+                  "ON CONFLICT(dni) DO UPDATE SET nombres=excluded.nombres, programa=excluded.programa, pabellon=excluded.pabellon, aula=excluded.aula, asiento=excluded.asiento"
+                : "INSERT INTO distribucion_local VALUES ($dni, $nombres, $programa, $pabellon, $aula) " +
+                  "ON CONFLICT(dni) DO UPDATE SET nombres=excluded.nombres, programa=excluded.programa, pabellon=excluded.pabellon, aula=excluded.aula";
             journal.Parameters.AddWithValue("$dni", dni);
             journal.Parameters.AddWithValue("$nombres", candidate.Nombres);
             journal.Parameters.AddWithValue("$programa", program);
             journal.Parameters.AddWithValue("$pabellon", building);
             journal.Parameters.AddWithValue("$aula", room);
+            if (Info.Version >= 7) journal.Parameters.AddWithValue("$asiento", seat);
             journal.ExecuteNonQuery();
             transaction.Commit();
             return;
         }
         Directory.CreateDirectory(_distributionPath);
         string name = $"distribucion/{dni}";
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Assignment(candidate.Nombres, program, building, room), Json);
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Assignment(candidate.Nombres, program, building, room,
+            seat, candidate.Modalidad), Json);
         File.WriteAllBytes(Path.Combine(_distributionPath, dni + ".dat"), Encrypt(name, _key, data));
     }
 
     internal int ImportPhotos(string folder)
     {
-        if (_sqlite is null || Info.Version is not (4 or 5 or 6)) throw new InvalidOperationException("La importación local requiere un padrón SQLite versión 4 o posterior.");
+        if (_sqlite is null || Info.Version is not (4 or 5 or 6 or 7)) throw new InvalidOperationException("La importación local requiere un padrón SQLite versión 4 o posterior.");
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly)
             .Where(path => new[] { ".jpg", ".jpeg", ".png", ".bmp" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)).ToArray();
         var photos = new List<(string Dni, byte[] Image)>();
@@ -443,7 +460,7 @@ internal sealed class ExamTransferPackage : IDisposable
 
     internal int ImportFingerprints(string folder)
     {
-        if (_sqlite is null || Info.Version is not (4 or 5 or 6)) throw new InvalidOperationException("La importación local requiere un padrón SQLite versión 4 o posterior.");
+        if (_sqlite is null || Info.Version is not (4 or 5 or 6 or 7)) throw new InvalidOperationException("La importación local requiere un padrón SQLite versión 4 o posterior.");
         var (right, left) = FingerprintImportFiles.Read(folder);
         var items = right.Select(pair => (pair.Key, Path: pair.Value, Hand: "derecha"))
             .Concat(left.Select(pair => (pair.Key, Path: pair.Value, Hand: "izquierda"))).ToArray();
@@ -508,13 +525,14 @@ internal sealed class ExamTransferPackage : IDisposable
 
     private Candidate ApplyAssignment(Candidate candidate)
     {
-        if (_sqlite is not null && Info.Version is 4 or 5 or 6) return candidate;
+        if (_sqlite is not null && Info.Version is 4 or 5 or 6 or 7) return candidate;
         string path = Path.Combine(_distributionPath, candidate.Dni + ".dat");
         if (!File.Exists(path)) return candidate;
         string name = $"distribucion/{candidate.Dni}";
         var assignment = JsonSerializer.Deserialize<Assignment>(Decrypt(name, _key, File.ReadAllBytes(path)), Json);
         return assignment is null ? candidate : candidate with
-        { Programa = assignment.Programa, Pabellon = assignment.Pabellon, Aula = assignment.Aula };
+        { Programa = assignment.Programa, Pabellon = assignment.Pabellon, Aula = assignment.Aula,
+          Asiento = assignment.Asiento, Modalidad = assignment.Modalidad };
     }
 
     internal (string Dni, Print Print) Identify(byte[] image, string? declaredDni)
@@ -797,7 +815,9 @@ internal sealed class ExamTransferPackage : IDisposable
     private Candidate? ReadSqliteCandidate(string dni)
     {
         using var command = _sqlite!.CreateCommand();
-        command.CommandText = "SELECT nombres, proceso, programa, pabellon, aula, incidente, foto FROM postulantes WHERE dni = $id";
+        command.CommandText = Info.Version >= 7
+            ? "SELECT nombres, proceso, programa, pabellon, aula, incidente, foto, asiento, modalidad FROM postulantes WHERE dni = $id"
+            : "SELECT nombres, proceso, programa, pabellon, aula, incidente, foto FROM postulantes WHERE dni = $id";
         command.Parameters.AddWithValue("$id", dni);
         using var rows = command.ExecuteReader();
         if (!rows.Read()) return null;
@@ -805,7 +825,9 @@ internal sealed class ExamTransferPackage : IDisposable
         string? photo = photoBytes is null ? null : Convert.ToBase64String(
             Info.Version >= 5 ? photoBytes : Decrypt($"fotos/{dni}", _key, photoBytes));
         return new Candidate(dni, rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3),
-            rows.GetString(4), photo, rows.GetInt64(5) != 0, Array.Empty<Print>());
+            rows.GetString(4), photo, rows.GetInt64(5) != 0, Array.Empty<Print>(),
+            Info.Version >= 7 && !rows.IsDBNull(7) ? rows.GetString(7) : "",
+            Info.Version >= 7 && !rows.IsDBNull(8) ? rows.GetString(8) : "");
     }
 
     internal void ExportResults(string path)

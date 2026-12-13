@@ -45,19 +45,19 @@ public partial class OfflinePreparationView : UserControl
     {
         if (Postulantes.SelectedItem is not ExamTransferPackage.CandidateSummary row) return;
         Dni.Text = row.Dni; Dni.IsReadOnly = true;
-        Nombres.Text = row.Nombres; Programa.Text = row.Programa; Pabellon.Text = row.Pabellon; Aula.Text = row.Aula;
+        Nombres.Text = row.Nombres; Programa.Text = row.Programa; Pabellon.Text = row.Pabellon; Aula.Text = row.Aula; Asiento.Text = row.Asiento;
     }
 
     private void NuevoPostulante(object sender, RoutedEventArgs e)
     {
         Postulantes.SelectedItem = null; Dni.IsReadOnly = false;
-        Dni.Clear(); Nombres.Clear(); Programa.Clear(); Pabellon.Clear(); Aula.Clear(); Dni.Focus();
+        Dni.Clear(); Nombres.Clear(); Programa.Clear(); Pabellon.Clear(); Aula.Clear(); Asiento.Clear(); Dni.Focus();
     }
 
     private async void GuardarPostulante(object sender, RoutedEventArgs e) => await Run(() =>
     {
         bool create = !Dni.IsReadOnly;
-        Package.SaveCandidate(Dni.Text.Trim(), Nombres.Text, Programa.Text, Pabellon.Text, Aula.Text, create);
+        Package.SaveCandidate(Dni.Text.Trim(), Nombres.Text, Programa.Text, Pabellon.Text, Aula.Text, Asiento.Text, create);
         RefreshPostulantes();
         if (create) NuevoPostulante(sender, e);
         Estado.Text = create ? "Postulante agregado al padrón local." : "Datos del postulante actualizados.";
@@ -94,20 +94,22 @@ public partial class OfflinePreparationView : UserControl
             var errors = new List<string>();
             if (!ExamTransferPackage.IsDni(row.Dni)) errors.Add("DNI debe tener ocho dígitos.");
             if (!seen.Add(row.Dni)) errors.Add("DNI duplicado en el Excel.");
-            if (row.Nombres.Length == 0) errors.Add("Faltan nombres completos.");
             if (row.Pabellon.Length == 0) errors.Add("Falta pabellón.");
             if (row.Aula.Length == 0) errors.Add("Falta aula.");
-            if (row.Programa.Length == 0) errors.Add("Falta programa de estudios.");
+            if (row.Asiento.Length == 0 || row.Asiento.Length > 20 || !row.Asiento.All(char.IsDigit)) errors.Add("Asiento debe ser un número de hasta 20 dígitos.");
+            string names = "", program = row.Programa;
             try
             {
                 var person = Package.Find(row.Dni);
-                if (!SameName(row.Nombres, person.Nombres)) errors.Add("Los nombres no corresponden al padrón.");
+                names = person.Nombres;
+                if (program.Length == 0) program = person.Programa;
             }
             catch (InvalidOperationException) { errors.Add("DNI no inscrito en el padrón local."); }
+            if (program.Length == 0) errors.Add("Falta programa de estudios en el padrón.");
             bool valid = errors.Count == 0;
-            if (valid) _validRows.Add(row);
-            preview.Add(new { Fila = row.Number, Dni = row.Dni, Nombres = row.Nombres, Programa = row.Programa,
-                Pabellon = row.Pabellon, Aula = row.Aula, Error = valid ? "Válido" : string.Join(" | ", errors) });
+            if (valid) _validRows.Add(row with { Asiento = row.Asiento.PadLeft(2, '0'), Programa = program });
+            preview.Add(new { Fila = row.Number, Dni = row.Dni, Nombres = names, Programa = program,
+                Pabellon = row.Pabellon, Aula = row.Aula, Asiento = row.Asiento, Error = valid ? "Válido" : string.Join(" | ", errors) });
         }
         FilasExcel.ItemsSource = preview;
         ResumenExcel.Text = $"{Path.GetFileName(dialog.FileName)} · {_validRows.Count} válidos · {rows.Count - _validRows.Count} con errores.";
@@ -122,7 +124,7 @@ public partial class OfflinePreparationView : UserControl
         if (MessageBox.Show($"¿Guardar {_validRows.Count} asignaciones en el padrón local?", "Confirmar distribución",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return Task.CompletedTask;
-        foreach (var row in _validRows) Package.UpdateAssignment(row.Dni, row.Programa, row.Pabellon, row.Aula);
+        foreach (var row in _validRows) Package.UpdateAssignment(row.Dni, row.Programa, row.Pabellon, row.Aula, row.Asiento);
         int count = _validRows.Count; _validRows.Clear(); GuardarDistribucion.IsEnabled = false;
         RefreshPostulantes(); Estado.Text = $"Distribución guardada localmente para {count} postulantes.";
         return Task.CompletedTask;
@@ -164,15 +166,4 @@ public partial class OfflinePreparationView : UserControl
         });
     }
 
-    private static bool SameName(string left, string right)
-    {
-        static string Normalize(string value)
-        {
-            string decomposed = value.Trim().ToUpperInvariant().Normalize(System.Text.NormalizationForm.FormD);
-            return string.Concat(decomposed.Where(character =>
-                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark
-                && char.IsLetterOrDigit(character)));
-        }
-        return Normalize(left) == Normalize(right);
-    }
 }

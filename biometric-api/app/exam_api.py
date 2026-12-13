@@ -22,7 +22,7 @@ from .services.capture_storage import exam_capture_b64, save_exam_capture
 from .exam_models import AdmissionStatus, ExamAssignment, ExamAttempt, ExamAttendance
 from .models import Inquilino, Inscripcion, Persona, Proceso
 from .security import _get_redis, get_tenant, validate_file
-from .services.exam_import import read_xlsx, same_name
+from .services.exam_import import read_xlsx
 from .services import exam_day as service
 from .services.process_ids import local_process_id
 
@@ -188,6 +188,25 @@ def study_program(data):
     return ""
 
 
+def study_modality(data):
+    modality_keys = {"modalidad", "nombremodalidad", "modalidadingreso", "tipoingreso",
+                     "modalidadpostulacion", "modalidaddepostulacion"}
+    wrappers = {"data", "postulante", "inscripcion", "postulacion", "detalleinscripcion", "datospostulante"}
+    if not isinstance(data, dict):
+        return ""
+    for key, value in data.items():
+        key = re.sub(r"[^a-z]", "", key.lower())
+        if key in modality_keys:
+            text = scalar_text(value).strip()
+            if text:
+                return text[:120]
+        if key in wrappers:
+            nested = study_modality(value)
+            if nested:
+                return nested
+    return ""
+
+
 def admission_profile(process_code, dni, actor):
     """Consulta expresamente el proceso, nunca una foto global de otro examen."""
     if not process_code.isdigit():
@@ -208,7 +227,8 @@ def admission_profile(process_code, dni, actor):
     photo = data.get("foto") or data.get("foto_url") or data.get("ruta_foto_recortada")
     if isinstance(photo, dict):
         photo = photo.get("ruta_foto_recortada") or photo.get("url")
-    return {"nombres": names, "apellidos": surnames, "programa": program, "foto_url": photo}
+    return {"nombres": names, "apellidos": surnames, "programa": program,
+            "modalidad": study_modality(data), "foto_url": photo}
 
 
 def fetch_photo(url):
@@ -240,7 +260,7 @@ def template(actor=Depends(exam_admin)):
         z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Distribucion" sheetId="1" r:id="rId1"/></sheets></workbook>')
         z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
-        z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="5" width="25" customWidth="1" style="0"/></cols><sheetData><row r="1">' + ''.join(f'<c r="{col}1" t="inlineStr"><is><t>{name}</t></is></c>' for col, name in zip("ABCDE", ("DNI", "Nombres completos", "Pabellón", "Aula", "Programa de estudios"))) + '</row></sheetData></worksheet>')
+        z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="5" width="25" customWidth="1" style="0"/></cols><sheetData><row r="1">' + ''.join(f'<c r="{col}1" t="inlineStr"><is><t>{name}</t></is></c>' for col, name in zip("ABCDE", ("DNI", "Pabellón", "Aula", "Asiento", "Programa de estudios"))) + '</row></sheetData></worksheet>')
     return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="Distribucion-examen.xlsx"'})
 
@@ -271,10 +291,15 @@ def preview(pid: int, archivo: UploadFile = File(...), actor=Depends(exam_admin)
             errors.append("DNI debe tener ocho dígitos; use formato Texto en Excel.")
         if counts.get(row.get("dni", ""), 0) > 1:
             errors.append("DNI duplicado en el Excel.")
-        for field in ("nombres", "pabellon", "aula"):
+        for field in ("pabellon", "aula", "asiento"):
             if not row.get(field):
                 errors.append(f"Falta {field}.")
-        if len(row.get("nombres", "")) > 400 or len(row.get("pabellon", "")) > 120 or len(row.get("aula", "")) > 120:
+        seat = row.get("asiento", "").strip()
+        if seat and not re.fullmatch(r"[0-9]{1,20}", seat):
+            errors.append("Asiento debe ser un número de hasta 20 dígitos.")
+        elif seat:
+            row["asiento"] = seat.zfill(2)
+        if len(row.get("pabellon", "")) > 120 or len(row.get("aula", "")) > 120:
             errors.append("Texto demasiado largo.")
         person = db.query(Persona).filter_by(inquilino_id=tid, documento=dni).first() if not errors else None
         local_enrollment = person and service.enrolled(db, tid, pid, person.id)
@@ -296,13 +321,13 @@ def preview(pid: int, archivo: UploadFile = File(...), actor=Depends(exam_admin)
                 f"{profile['nombres']} {profile['apellidos']}" if profile else "")
             if not local_enrollment and not profile:
                 errors.append("DNI no inscrito en el proceso.")
-            elif not same_name(row["nombres"], expected):
-                errors.append(f"Los nombres no corresponden al DNI. Inscripción: {expected.strip()}")
             program = program or (profile or {}).get("programa", "")
             if not program:
                 errors.append("Falta programa de estudios: complételo en el Excel.")
             if len(program) > 250:
                 errors.append("Programa de estudios demasiado largo.")
+            row["nombres"] = expected.strip()
+            row["modalidad"] = row.get("modalidad", "") or (profile or {}).get("modalidad", "")
         row["programa"] = program
         row["error"] = " | ".join(errors)
         row["valido"] = not errors
@@ -353,7 +378,9 @@ def commit_distribution(pid: int, body: CommitImport, actor=Depends(exam_admin),
         if item is None:
             item = ExamAssignment(inquilino_id=tid, proceso_id=pid, persona_id=person.id)
             db.add(item)
-        item.nombres, item.pabellon, item.aula, item.programa = row["nombres"], row["pabellon"], row["aula"], row["programa"]
+        item.nombres = f"{person.nombres} {person.apellidos}".strip()
+        item.pabellon, item.aula, item.asiento = row["pabellon"], row["aula"], row["asiento"]
+        item.modalidad, item.programa = row.get("modalidad") or None, row["programa"]
         item.lote, item.cargado_por, item.fecha = body.preview_id, actor_name(actor), datetime.now(timezone.utc)
         # La foto se obtiene al consultar el DNI, evitando miles de descargas
         # durante la confirmación del Excel.
@@ -383,7 +410,7 @@ def get_candidate(pid: int, dni: str, require_assignment: bool = True, include_f
     if require_assignment and not result["asignado"]:
         raise HTTPException(409, "Postulante sin asignación habilitada para este proceso. Comuníquese con el responsable.")
     item = service.assignment(db, tid, pid, person.id)
-    if not result["programa"] or not result["foto_b64"]:
+    if not result["programa"] or not result["foto_b64"] or not result["modalidad"]:
         try:
             profile = admission_profile(result["codigo_proceso"], dni, actor) or {}
             if not result["programa"] and profile.get("programa"):
@@ -391,6 +418,10 @@ def get_candidate(pid: int, dni: str, require_assignment: bool = True, include_f
                 status = db.get(AdmissionStatus, (tid, pid, dni))
                 if status is not None and not status.programa:
                     status.programa = result["programa"]
+            if profile.get("modalidad"):
+                result["modalidad"] = profile["modalidad"]
+                if item and not item.modalidad:
+                    item.modalidad = profile["modalidad"]
             photo = fetch_photo(profile.get("foto_url")) if not result["foto_b64"] else None
             if photo:
                 if item:
@@ -636,7 +667,14 @@ def records(pid: int, actor=Depends(exam_user), db: Session = Depends(get_db)):
     incidents = db.query(ExamAttempt).filter(ExamAttempt.inquilino_id == tid, ExamAttempt.proceso_id == pid,
         ExamAttempt.estado.in_(("discrepancia_historica", "historial_por_revisar", "discrepancia_identidad", "incidente_identidad",
                                "identidad_confirmada", "error_captura", "suplantacion_confirmada"))).order_by(ExamAttempt.fecha.desc()).limit(500).all()
-    return {"asistencias": [dict(service.attendance_dict(a), dni=p.documento, nombres=f"{p.nombres} {p.apellidos}") for a, p in attendance],
+    attendance_rows = []
+    for record, person in attendance:
+        assignment = service.assignment(db, tid, pid, person.id)
+        attendance_rows.append(dict(service.attendance_dict(record), dni=person.documento,
+            nombres=f"{person.nombres} {person.apellidos}".strip(),
+            modalidad=(assignment.modalidad or "") if assignment else "",
+            asiento=(assignment.asiento or "") if assignment else ""))
+    return {"asistencias": attendance_rows,
             "incidentes": [{"control_id": x.id, "dni": x.documento_declarado or (db.get(Persona, x.persona_id).documento if x.persona_id else ""),
                             "estado": x.estado, "motivo": x.motivo, "actor": x.actor, "fecha": x.fecha.isoformat()} for x in incidents]}
 

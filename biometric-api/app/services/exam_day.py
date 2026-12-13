@@ -52,12 +52,14 @@ def candidate(db, tenant_id, process_id, person):
     a = assignment(db, tenant_id, process_id, person.id)
     status = db.get(AdmissionStatus, (tenant_id, process_id, person.documento))
     return {"persona_id": person.id, "dni": person.documento,
-            "nombres": a.nombres if a else f"{person.nombres} {person.apellidos}".strip(),
+            "nombres": f"{person.nombres} {person.apellidos}".strip(),
             "proceso": p.nombre, "proceso_id": int(p.codigo), "codigo_proceso": p.codigo,
             "estado_admision": status.estado if status else "Pendiente de consulta",
             "programa": ((a.programa or "").strip() if a else "") or (status.programa if status else "") or "",
             "pabellon": a.pabellon if a else "Sin asignación en Excel",
             "aula": a.aula if a else "Sin asignación en Excel",
+            "asiento": (a.asiento or "") if a else "",
+            "modalidad": (a.modalidad or "") if a else "",
             "foto_b64": a.foto_b64 if a else None, "asignado": a is not None,
             "foto_disponible": bool(a and a.foto_b64)}
 

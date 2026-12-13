@@ -8,7 +8,7 @@ namespace AdmisionBiometrica.Services;
 
 internal static class OfflineDistributionWorkbook
 {
-    internal sealed record Row(int Number, string Dni, string Nombres, string Pabellon, string Aula, string Programa);
+    internal sealed record Row(int Number, string Dni, string Pabellon, string Aula, string Asiento, string Programa);
     private static readonly XNamespace Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace Rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -33,7 +33,7 @@ internal static class OfflineDistributionWorkbook
                 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
                 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>
                 """);
-            string[] headers = ["DNI", "Nombres completos", "Pabellón", "Aula", "Programa de estudios"];
+            string[] headers = ["DNI", "Pabellón", "Aula", "Asiento", "Programa de estudios"];
             var cells = string.Join("", headers.Select((header, index) =>
                 $"<c r=\"{Column(index + 1)}1\" t=\"inlineStr\"><is><t>{SecurityElement.Escape(header)}</t></is></c>"));
             Write(zip, "xl/worksheets/sheet1.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">{cells}</row></sheetData></worksheet>");
@@ -64,12 +64,12 @@ internal static class OfflineDistributionWorkbook
             return -1;
         }
         int dniColumn = Find("DNI", "Nro Doc", "Documento");
-        int nameColumn = Find("Nombres completos", "Nombres");
         int buildingColumn = Find("Pabellón", "Pabellon");
         int roomColumn = Find("Aula");
+        int seatColumn = Find("Asiento", "Nro asiento", "Numero de asiento");
         int programColumn = Find("Programa de estudios", "Programa");
-        if (new[] { dniColumn, nameColumn, buildingColumn, roomColumn, programColumn }.Any(index => index < 0))
-            throw new InvalidDataException("El Excel debe tener las columnas DNI, Nombres completos, Pabellón, Aula y Programa de estudios.");
+        if (new[] { dniColumn, buildingColumn, roomColumn, seatColumn }.Any(index => index < 0))
+            throw new InvalidDataException("El Excel debe tener las columnas DNI, Pabellón, Aula y Asiento.");
 
         var result = new List<Row>();
         foreach (var row in rows.Skip(1))
@@ -78,7 +78,8 @@ internal static class OfflineDistributionWorkbook
             string Get(int column) => cells.GetValueOrDefault(column, "").Trim();
             if (Enumerable.Range(1, 5).All(index => Get(index).Length == 0)) continue;
             int.TryParse((string?)row.Attribute("r"), out int number);
-            result.Add(new Row(number, Get(dniColumn), Get(nameColumn), Get(buildingColumn), Get(roomColumn), Get(programColumn)));
+            result.Add(new Row(number, Get(dniColumn), Get(buildingColumn), Get(roomColumn), Get(seatColumn),
+                programColumn >= 0 ? Get(programColumn) : ""));
         }
         return result;
     }

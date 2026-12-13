@@ -132,11 +132,13 @@ def roster_candidates(db, tenant_id, process, actor):
                                     incidente=bool(exam_day.pending_incident(db, tenant_id, pid, person.id))))
 
             def add_photo(item):
-                if not item["foto_b64"]:
+                if not item["foto_b64"] or not item["modalidad"]:
                     try:
                         profile = admission_profile(code, item["dni"], actor) or {}
-                        item["foto_b64"] = fetch_photo(profile.get("foto_url"))
+                        if not item["foto_b64"]:
+                            item["foto_b64"] = fetch_photo(profile.get("foto_url"))
                         item["programa"] = item["programa"] or profile.get("programa", "")
+                        item["modalidad"] = item["modalidad"] or profile.get("modalidad", "")
                     except HTTPException:
                         pass
                 return item
@@ -209,7 +211,7 @@ def export_offline_bundle(pid: int, actor=Depends(exam_admin), db=Depends(get_db
         raise HTTPException(404, "El paquete de Windows no está disponible en este servidor.")
 
     tenant = db.get(Inquilino, tid)
-    manifest = {"version": 6, "proceso_id": public_pid, "codigo": process.codigo, "proceso": process.nombre,
+    manifest = {"version": 7, "proceso_id": public_pid, "codigo": process.codigo, "proceso": process.nombre,
                 "umbral": get_tenant_config(tenant)["umbral"]}
     accounts = []
     for operator in operators:
