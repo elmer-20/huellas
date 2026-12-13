@@ -9,9 +9,15 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("examen_operadores_locales", sa.Column(
-        "rol", sa.String(20), nullable=False, server_default="operador"))
+    columns = {column["name"] for column in sa.inspect(op.get_bind()).get_columns(
+        "examen_operadores_locales")}
+    if "rol" not in columns:
+        op.add_column("examen_operadores_locales", sa.Column(
+            "rol", sa.String(20), nullable=False, server_default="operador"))
 
 
 def downgrade():
-    op.drop_column("examen_operadores_locales", "rol")
+    columns = {column["name"] for column in sa.inspect(op.get_bind()).get_columns(
+        "examen_operadores_locales")}
+    if "rol" in columns:
+        op.drop_column("examen_operadores_locales", "rol")
