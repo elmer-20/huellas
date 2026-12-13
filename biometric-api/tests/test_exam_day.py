@@ -91,13 +91,13 @@ class ExamTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 get_tenant(Request({**read_request.scope, "headers": portal_header}), None, self.db)
             self.assertEqual(error.exception.status_code, 403)
-            prefixed = Request({**read_request.scope, "root_path": "/fingerlog",
-                                "path": "/fingerlog/v2/tenant/config"})
+            prefixed = Request({**read_request.scope, "root_path": "/biometrico/huellas",
+                                "path": "/biometrico/huellas/v2/tenant/config"})
             self.assertEqual(get_tenant(prefixed, None, self.db).id, self.tenant.id)
 
     def test_portal_session_cookies_stay_under_proxy_prefix(self):
         from app.portal import Login, login, logout
-        request = Request({"type": "http", "root_path": "/fingerlog", "headers": []})
+        request = Request({"type": "http", "root_path": "/biometrico/huellas", "headers": []})
         profile = {"status": True, "token": "remote", "data": {"id_rol": 1}}
         with patch.object(settings, "PORTAL_TENANT_ID", self.tenant.id), patch(
             "app.portal._get_redis"
@@ -106,8 +106,8 @@ class ExamTests(unittest.TestCase):
         ):
             throttle.return_value.eval.return_value = 1
             signed_in = login(Login(email="admin@test", password="password"), request, self.db)
-            self.assertIn("Path=/fingerlog/portal", signed_in.headers["set-cookie"])
-            self.assertIn("Path=/fingerlog/portal", logout(request).headers["set-cookie"])
+            self.assertIn("Path=/biometrico/huellas/portal", signed_in.headers["set-cookie"])
+            self.assertIn("Path=/biometrico/huellas/portal", logout(request).headers["set-cookie"])
 
     def test_portal_admin_scope_and_edit(self):
         from app.portal import (EditPerson, EditProcess, ResolveNames, administrative_audit, detail, edit,
@@ -740,7 +740,7 @@ class ExamTests(unittest.TestCase):
             admin = create_session(self.tenant.id, {"status": True, "token": "upstream", "data": {"id_rol": 1}})
             operator = create_session(self.tenant.id, {"status": True, "token": "upstream", "data": {"id_rol": 2}})
             _check_rate_limit(self.tenant, request(admin))
-            _check_rate_limit(self.tenant, request(admin, root_path="/fingerlog"))
+            _check_rate_limit(self.tenant, request(admin, root_path="/biometrico/huellas"))
             with self.assertRaises(HTTPException) as error:
                 _check_rate_limit(self.tenant, request(operator))
             self.assertEqual(error.exception.status_code, 403)

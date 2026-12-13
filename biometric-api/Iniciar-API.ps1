@@ -13,11 +13,11 @@ if (netstat.exe -ano -p tcp | Select-String '^\s*TCP\s+\S+:8080\s+\S+\s+LISTENIN
         # El puerto puede estar ocupado por otro servicio o por una API que aun no responde.
     }
     if ($apiReady) {
-        Write-Host 'FingerLog ya responde en http://127.0.0.1:8080/docs.'
+        Write-Host 'Biométrico de Huellas ya responde en http://127.0.0.1:8080/docs.'
         Write-Host 'Para cargar cambios de la API, use Reiniciar-Servidor.cmd.'
         return
     }
-    throw 'El puerto 8080 esta ocupado y FingerLog no responde correctamente. Revise el proceso que usa ese puerto.'
+    throw 'El puerto 8080 esta ocupado y Biométrico de Huellas no responde correctamente. Revise el proceso que usa ese puerto.'
 }
 if (-not (Test-Path -LiteralPath $pythonPath)) {
     throw 'Ejecute primero Preparar-MySQL.ps1.'

@@ -243,7 +243,7 @@ def export_offline_bundle(pid: int, actor=Depends(exam_admin), db=Depends(get_db
     except Exception:
         os.unlink(path)
         raise
-    return FileResponse(path, media_type="application/zip", filename=f"FingerLog-{process.codigo}.zip",
+    return FileResponse(path, media_type="application/zip", filename=f"Biometrico-Huellas-{process.codigo}.zip",
                         headers={"X-Exam-Candidates": str(count), "X-Exam-Photos": str(photos),
                                  "X-Exam-Fingerprints": str(prints), "X-Exam-Fingerprint-Images": str(images),
                                  "X-Exam-Operators": str(len(accounts))},

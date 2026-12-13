@@ -154,7 +154,7 @@ public partial class OfflinePreparationView : UserControl
 
     private async void ExportarPaquete(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Filter = "Paquete ZIP (*.zip)|*.zip", FileName = $"FingerLog-{Package.Info.Codigo}.zip" };
+        var dialog = new SaveFileDialog { Filter = "Paquete ZIP (*.zip)|*.zip", FileName = $"Biometrico-Huellas-{Package.Info.Codigo}.zip" };
         if (dialog.ShowDialog() != true) return;
         await Run(() =>
         {

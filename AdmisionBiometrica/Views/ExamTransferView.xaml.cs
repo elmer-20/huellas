@@ -127,7 +127,7 @@ public partial class ExamTransferView : UserControl
     private async void Descargar_Click(object sender, RoutedEventArgs e)
     {
         if (_proceso is not { } process) { Estado.Text = "Seleccione un proceso activo."; return; }
-        var dialog = new SaveFileDialog { Filter = "Paquete ZIP (*.zip)|*.zip", FileName = $"FingerLog-{process.Code}.zip" };
+        var dialog = new SaveFileDialog { Filter = "Paquete ZIP (*.zip)|*.zip", FileName = $"Biometrico-Huellas-{process.Code}.zip" };
         if (dialog.ShowDialog() != true) return;
         await EjecutarAsync(async () =>
         {
