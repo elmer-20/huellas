@@ -1,0 +1,171 @@
+<Window x:Class="AdmisionBiometrica.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Admisión Biométrica · UNA Puno" Height="800" Width="1360" MinWidth="1060" MinHeight="680"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgMainBrush}"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        ResizeMode="CanResize"
+        WindowState="Maximized">
+
+    <Border CornerRadius="10" ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ===== TOPBAR ===== -->
+            <Border Grid.Row="0" Background="{DynamicResource BgSidebarBrush}" Padding="20,14" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <!-- Sidebar toggle + window buttons (left) -->
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                        <Button x:Name="BtnToggleSidebar" Style="{StaticResource BtnIcon}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE700;" Click="BtnToggleSidebar_Click"/>
+                        <TextBlock Text="Dirección de Admisión" FontFamily="Segoe UI"
+                                   FontSize="14" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
+
+                    <!-- Window controls (right) -->
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                        <Button x:Name="BtnMinimize" Style="{StaticResource BtnIcon}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE921;" Click="BtnMinimize_Click"/>
+                        <Button x:Name="BtnMaximize" Style="{StaticResource BtnIcon}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE922;" Click="BtnMaximize_Click"/>
+                        <Button x:Name="BtnClose" Style="{StaticResource BtnWindowClose}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE8BB;" Click="BtnClose_Click"/>
+                    </StackPanel>
+
+                    <!-- Search + actions (center) -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Border Background="{DynamicResource BgInputBrush}" CornerRadius="8" Padding="12,6" MinWidth="300">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="13" Opacity="0.5" Margin="0,0,8,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBox x:Name="SearchBox" Text="Buscar postulante..."
+                                         Background="Transparent" BorderThickness="0"
+                                         Width="240" Foreground="{DynamicResource TextSecondary}"
+                                         VerticalAlignment="Center" FontSize="13" Padding="0"/>
+                            </StackPanel>
+                        </Border>
+                        <Button x:Name="BtnNotifications" Style="{StaticResource BtnIcon}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE7F4;" Margin="8,0,0,0"/>
+                        <Button x:Name="BtnTheme" Style="{StaticResource BtnIcon}"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE708;" Margin="8,0,0,0" Click="BtnTheme_Click"
+                                ToolTip="Cambiar tema"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ===== SIDEBAR + CONTENT ===== -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="252"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ===== SIDEBAR ===== -->
+                <Border Grid.Column="0" Background="#132B43">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel x:Name="InstitutionBrand" Grid.Row="0" Margin="22,26,18,12">
+                            <Border Width="52" Height="58" Background="White" CornerRadius="7" HorizontalAlignment="Left" Padding="5" Margin="0,0,0,16">
+                                <Image Source="Assets/logo-una-puno.png" Stretch="Uniform"/>
+                            </Border>
+                            <TextBlock Text="UNA PUNO" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
+                            <TextBlock Text="Universidad Nacional del Altiplano" Foreground="#B8C7D7" FontSize="11" Margin="0,5,0,0"/>
+                            <TextBlock Text="PROCESO DE TRABAJO" Foreground="#91A6BB" FontSize="9" FontWeight="SemiBold" Margin="0,18,0,6"/>
+                            <ComboBox x:Name="GlobalProcess" SelectionChanged="GlobalProcessChanged" DisplayMemberPath="Name"
+                                      FontSize="12" MinHeight="38" ToolTip="Proceso utilizado en todos los módulos"/>
+                            <Button x:Name="RefreshGlobalProcess" Content="Actualizar procesos" Click="ReloadGlobalProcesses"
+                                    Foreground="#B8C7D7" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                    HorizontalAlignment="Left" FontSize="10" Margin="0,6,0,0" Padding="0,4"/>
+                            <TextBlock x:Name="GlobalProcessStatus" TextWrapping="Wrap" Foreground="#E3CCA0" FontSize="10" Margin="0,4,0,0"/>
+                            <Border Background="#B39559" Height="2" Width="32" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+                        </StackPanel>
+                        <!-- Menu items -->
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="12,12,12,12">
+                            <TextBlock Text="GESTIÓN DE ADMISIÓN"
+                                       Foreground="#91A6BB" FontSize="10"
+                                       FontWeight="Bold" FontFamily="Segoe UI"
+                                       Margin="8,0,0,8" x:Name="MenuLabel"/>
+
+                            <Button x:Name="NavDashboard" Style="{StaticResource SidebarItemActive}"
+                                    Content="Panel general" Tag="&#xE80F;" ToolTip="Panel general" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavRegistro" Style="{StaticResource SidebarItem}"
+                                    Content="Registro biométrico" Tag="&#xE8A5;" ToolTip="Registro biométrico" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavPostulantes" Style="{StaticResource SidebarItem}"
+                                    Content="Postulantes" Tag="&#xE716;" ToolTip="Postulantes" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavEnroll" Style="{StaticResource SidebarItem}"
+                                    Content="Enrolamiento" Tag="&#xE8D4;" ToolTip="Enrolamiento" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavIdentify" Style="{StaticResource SidebarItem}"
+                                    Content="Identificar · 1:N" Tag="&#xE721;" ToolTip="Identificar · 1:N" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavVerify" Style="{StaticResource SidebarItem}"
+                                    Content="Verificar · 1:1" Tag="&#xE73E;" ToolTip="Verificar · 1:1" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavCompare" Style="{StaticResource SidebarItem}"
+                                    Content="Comparar imágenes" Tag="&#xE91B;" ToolTip="Comparar imágenes" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavImport" Style="{StaticResource SidebarItem}"
+                                    Content="Importar registros" Tag="&#xE8B5;" ToolTip="Importar registros" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavProcesos" Style="{StaticResource SidebarItem}"
+                                    Content="Procesos de admisión" Tag="&#xE713;" ToolTip="Procesos de admisión" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+<Button x:Name="NavObservadas" Style="{StaticResource SidebarItem}"
+                                     Content="Huellas observadas" Tag="&#xE890;" ToolTip="Huellas observadas" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavAuditoria" Style="{StaticResource SidebarItem}"
+                                     Content="Auditoría" Tag="&#xE9D9;" ToolTip="Auditoría" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavArchivos" Style="{StaticResource SidebarItem}"
+                                     Content="Archivos" Tag="&#xE8B7;" ToolTip="Archivos" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavConflictos" Style="{StaticResource SidebarItem}"
+                                     Content="Conflictos" Tag="&#xE7BA;" ToolTip="Conflictos" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavExam" Style="{StaticResource SidebarItem}"
+                                    Content="Examen" Tag="&#xE787;" ToolTip="Examen" Click="NavButton_Click" Margin="0,0,0,4"/>
+                            <Button x:Name="NavPreparacionLocal" Style="{StaticResource SidebarItem}"
+                                    Content="Preparación local" Tag="&#xE8B7;" ToolTip="Lista de postulantes, archivos y cuentas locales" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavRedLocal" Style="{StaticResource SidebarItem}"
+                                    Content="Red local" Tag="&#xE968;" ToolTip="Servidores locales y reportes entre laptops sin conexión" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavPreparacion" Style="{StaticResource SidebarItem}" Content="Preparación de examen"
+                                    Tag="&#xE8B7;" ToolTip="Preparación de examen" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                            <Button x:Name="NavAdmin" Style="{StaticResource SidebarItem}"
+                                    Content="Administración" Tag="&#xE115;" ToolTip="Administración" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
+                        </StackPanel></ScrollViewer>
+
+                        <!-- User profile -->
+                        <Border Grid.Row="2" Margin="12,0,12,12"
+                                Background="#1E3851" CornerRadius="8" Padding="12">
+                            <StackPanel Orientation="Horizontal" x:Name="UserProfilePanel">
+                                <Border Width="36" Height="36" CornerRadius="18"
+                                        Background="{DynamicResource Primary}">
+                                    <TextBlock Text="A" FontSize="16" FontWeight="Bold"
+                                               Foreground="White"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" x:Name="UserInfoPanel">
+                                    <TextBlock Text="Admin"
+                                               Foreground="White" FontSize="13"
+                                               FontWeight="SemiBold" FontFamily="Segoe UI"/>
+                                    <TextBlock Text="Administrador"
+                                               Foreground="#B8C7D7" FontSize="11"
+                                               FontFamily="Segoe UI"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- ===== CONTENT AREA (pestañas) ===== -->
+                <Border Grid.Column="1" Background="{DynamicResource BgMainBrush}" Padding="0">
+                    <TabControl x:Name="WorkspaceTabs" Margin="0" Padding="0"
+                                SelectionChanged="WorkspaceTabs_SelectionChanged"/>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

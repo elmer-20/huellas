@@ -1,0 +1,81 @@
+<UserControl x:Class="AdmisionBiometrica.Views.ExamTransferView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="16" MaxWidth="1120" x:Name="Contenido">
+            <TextBlock Text="Preparación de examen" Style="{StaticResource TextHeader}"/>
+            <StackPanel Margin="0,6,0,18">
+                <TextBlock Text="Proceso activo" Style="{StaticResource TextLabel}"/>
+                <ComboBox x:Name="ProcesoSelector" DisplayMemberPath="Name" SelectionChanged="ProcesoChanged"
+                          AutomationProperties.Name="Proceso activo"/>
+            </StackPanel>
+            <TabControl>
+                <TabItem Header="Usuarios locales">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Operadores autorizados" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <DataGrid x:Name="Operadores" SelectionChanged="SeleccionarOperador" AutoGenerateColumns="False"
+                                      IsReadOnly="True" CanUserAddRows="False" MaxHeight="220" Margin="0,10,0,12">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Usuario" Binding="{Binding Usuario}" Width="*"/>
+                                    <DataGridTextColumn Header="Nombre" Binding="{Binding Nombre}" Width="2*"/>
+                                    <DataGridTextColumn Header="Rol local" Binding="{Binding Rol}" Width="110"/>
+                                    <DataGridCheckBoxColumn Header="Activo" Binding="{Binding Activo}" Width="90"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <UniformGrid Columns="4">
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Usuario local" Style="{StaticResource TextLabel}"/>
+                                    <TextBox x:Name="Usuario" MaxLength="64"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="Nombre del operador" Style="{StaticResource TextLabel}"/>
+                                    <TextBox x:Name="Nombre" MaxLength="160"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Clave local (5 caracteres o más)" Style="{StaticResource TextLabel}"/>
+                                    <PasswordBox x:Name="Clave" MaxLength="128"/>
+                                </StackPanel>
+                                <StackPanel Margin="10,0,0,0">
+                                    <TextBlock Text="Rol local" Style="{StaticResource TextLabel}"/>
+                                    <ComboBox x:Name="Rol" SelectedIndex="0">
+                                        <ComboBoxItem Content="Operador" Tag="operador"/>
+                                        <ComboBoxItem Content="Administrador" Tag="administrador"/>
+                                    </ComboBox>
+                                </StackPanel>
+                            </UniformGrid>
+                            <WrapPanel Margin="0,12,0,0">
+                                <CheckBox x:Name="Activo" Content="Activo" IsChecked="True" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                                <Button Content="Guardar operador" Style="{StaticResource BtnPrimary}" Click="Guardar_Click" Margin="0,0,8,0"/>
+                                <Button Content="Nuevo" Style="{StaticResource BtnSecondary}" Click="Nuevo_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </TabItem>
+                <TabItem Header="Preparar datos">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Transferencia por USB" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="El ZIP incluye la aplicación, el padrón y las cuentas locales activas de este proceso."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,10"/>
+                            <WrapPanel>
+                                <Button Content="Descargar aplicación y datos" Style="{StaticResource BtnPrimary}" Click="Descargar_Click" Margin="0,0,8,0"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </TabItem>
+                <TabItem Header="Importar huellas del examen">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Operador" Style="{StaticResource TextLabel}"/>
+                            <ComboBox x:Name="OperadorImportacion" DisplayMemberPath="Etiqueta" AutomationProperties.Name="Operador"/>
+                            <Button Content="Subir al servidor" Style="{StaticResource BtnPrimary}" Click="Importar_Click"
+                                    HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </TabItem>
+            </TabControl>
+            <TextBlock x:Name="Estado" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

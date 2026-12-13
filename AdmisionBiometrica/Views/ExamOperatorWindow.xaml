@@ -1,0 +1,65 @@
+<Window x:Class="AdmisionBiometrica.Views.ExamOperatorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Operación de examen" Width="960" Height="720" MinWidth="710" MinHeight="580"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource BgMainBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="Contenido" Margin="22">
+            <TextBlock Text="Operación de examen" Style="{StaticResource TextHeader}"/>
+            <TextBlock x:Name="Contexto" Style="{StaticResource TextSubheader}" Margin="0,6,0,16"/>
+            <Border x:Name="Acceso" Style="{StaticResource Card}">
+                <StackPanel>
+                    <UniformGrid Columns="2" Margin="0,0,0,12">
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="Usuario local" Style="{StaticResource TextLabel}"/>
+                            <TextBox x:Name="Usuario" MaxLength="64"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="Clave local" Style="{StaticResource TextLabel}"/>
+                            <PasswordBox x:Name="Clave" MaxLength="128"/>
+                        </StackPanel>
+                    </UniformGrid>
+                    <TextBlock Text="Ingresa con tu cuenta local para usar los datos del examen incluidos con la aplicación."
+                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                    <Button Content="Ingresar sin red" Style="{StaticResource BtnPrimary}" Click="AbrirPadron_Click" IsDefault="True"
+                            HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border x:Name="Asistencia" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                    <WrapPanel Margin="0,0,0,12">
+                        <TextBlock Text="DNI" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="Dni" Width="130" MaxLength="8" ToolTip="DNI de ocho dígitos" TextChanged="Dni_TextChanged" Margin="0,0,8,0"/>
+                        <Button Content="Consultar DNI" Style="{StaticResource BtnSecondary}" Click="ConsultarDni_Click" Margin="0,0,8,0"/>
+                        <Button x:Name="ConfirmarPuerta" Content="Confirmar en puerta" Style="{StaticResource BtnSecondary}"
+                                Click="Puerta_Click" Margin="0,0,8,0" IsEnabled="False"/>
+                        <Button x:Name="Escanear" Content="Verificar por huella" Style="{StaticResource BtnPrimary}" Click="Huella_Click"/>
+                    </WrapPanel>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="142"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="142"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Height="156" CornerRadius="10" Background="{DynamicResource BgInputBrush}">
+                            <Image x:Name="Foto" Stretch="Uniform" Margin="4"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="14,0">
+                            <TextBlock x:Name="Postulante" Style="{StaticResource TextHeader}" FontSize="20" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Detalle" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                        <Border Grid.Column="2" Height="156" CornerRadius="10" Background="{DynamicResource BgInputBrush}">
+                            <Image x:Name="Captura" Stretch="Uniform" Margin="4"/>
+                        </Border>
+                    </Grid>
+                    <DockPanel>
+                        <Button Content="Exportar huellas del examen" Style="{StaticResource BtnPrimary}"
+                                Click="Exportar_Click" DockPanel.Dock="Right"/>
+                        <TextBlock x:Name="Resumen" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="Estado" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

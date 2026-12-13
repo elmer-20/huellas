@@ -1,0 +1,5 @@
+namespace AdmisionBiometrica.Models;
+public class Persona { public int Id { get; set; } public string Documento { get; set; } = ""; public string Nombres { get; set; } = ""; public string Apellidos { get; set; } = ""; }
+public class Proceso { public int Id { get; set; } public string Codigo { get; set; } = ""; public string Nombre { get; set; } = ""; public string Estado { get; set; } = "activo"; }
+public class Huella { public int Id { get; set; } public string Documento { get; set; } = ""; public int ProcesoId { get; set; } public string Etapa { get; set; } = ""; public string Mano { get; set; } = ""; public string Dedo { get; set; } = ""; public string Estado { get; set; } = "pendiente"; public string SyncState { get; set; } = "pending"; }
+public class OutboxItem { public string ClientUuid { get; set; } = Guid.NewGuid().ToString(); public string Documento { get; set; } = ""; public int ProcesoId { get; set; } public string Etapa { get; set; } = ""; public string Mano { get; set; } = ""; public string Dedo { get; set; } = ""; public string ImagenB64 { get; set; } = ""; }

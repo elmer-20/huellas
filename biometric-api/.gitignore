@@ -1,0 +1,9 @@
+
+# Huellas en disco
+storage/huellas/
+.runtime/
+.tools/
+/.deploy/
+/.env.docker
+/.env.produccion
+

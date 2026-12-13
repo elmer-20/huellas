@@ -1,0 +1,60 @@
+# Build results
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.exe
+*.dll
+*.pdb
+!/AdmisionBiometrica/FTRAPI.dll
+!/AdmisionBiometrica/ftrScanAPI.dll
+!/ftrDriverSetup_win8_whql_3471.exe
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+*.egg-info/
+.ruff_cache/
+
+# Configuración y datos locales
+.env
+!/biometric-api/.env.example
+/biometric-api/storage/
+/registro.txt
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Archives
+*.zip
+!/biometric-api/distribucion/AdmisionBiometrica-win-x86.zip
+*.rar
+*.7z
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# Logs
+*.log
+*.err
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Temp
+*.tmp
+design-ref.jpeg
+/.design-build/
+/.mysql-repair/
+/WorkedEx/
+**/.codely-cli/
+**/.monkeycode/
+**/.ohmyagent/

@@ -1,0 +1,71 @@
+<UserControl x:Class="AdmisionBiometrica.Views.IdentifyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource BgMainBrush}"
+             Focusable="True">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,0,20">
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Captura -->
+                <Border Grid.Column="0" Style="{StaticResource Card}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Border Background="{DynamicResource PreviewBgBrush}" CornerRadius="8" Width="240" Height="320" Margin="0,0,0,12">
+                            <Image x:Name="ImgHuella" Stretch="Uniform"/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="BtnScan" Style="{StaticResource BtnPrimary}"
+                                    Content="📷 Scanner" Click="BtnScan_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnFile" Style="{StaticResource BtnSecondary}"
+                                    Content="📁 Archivo" Click="BtnFile_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Config + result -->
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="Parámetros de búsqueda" Foreground="{DynamicResource TextPrimary}"
+                                   FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI" Margin="0,0,0,16"/>
+
+                        <TextBlock Text="Mano" Style="{StaticResource TextLabel}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <RadioButton x:Name="RbDerecha" Content="Derecha (_Q)" IsChecked="True"
+                                         Margin="0,0,20,0" GroupName="Mano"/>
+                            <RadioButton x:Name="RbIzquierda" Content="Izquierda"
+                                         GroupName="Mano"/>
+                        </StackPanel>
+
+                        <TextBlock Text="Threshold" Style="{StaticResource TextLabel}"/>
+                        <TextBox x:Name="TxtThreshold" Text="40" Margin="0,0,0,16"/>
+
+                        <TextBlock Text="DPI" Style="{StaticResource TextLabel}"/>
+                        <TextBox x:Name="TxtDpi" Text="500" Margin="0,0,0,20"/>
+
+                        <Button x:Name="BtnIdentify" Style="{StaticResource BtnPrimary}"
+                                Content="🔍 Buscar" Click="BtnIdentify_Click" IsEnabled="False"
+                                HorizontalAlignment="Stretch"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Result -->
+            <Border x:Name="ResultPanel" Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock x:Name="ResultText" FontSize="18" FontWeight="Bold"
+                               FontFamily="Segoe UI" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="ResultDetail" FontSize="13"
+                               Foreground="{DynamicResource TextSecondary}"
+                               FontFamily="Segoe UI" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,24 @@
+services:
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${DEPLOY_IP}:80:80"
+      - "${DEPLOY_IP}:443:443"
+    volumes:
+      - ./.deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.deploy/tls:/etc/caddy/tls:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,155 @@
+<UserControl x:Class="AdmisionBiometrica.Views.ImportView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource BgMainBrush}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,0,20">
+
+            <!-- Folder selection -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Seleccionar carpeta" Foreground="{DynamicResource TextPrimary}"
+                               FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI" Margin="0,0,0,12"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <TextBlock Text="Ruta de la carpeta" Style="{StaticResource TextLabel}"/>
+                            <TextBox x:Name="TxtFolderPath" IsReadOnly="True"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                            <Button x:Name="BtnBrowse" Style="{StaticResource BtnSecondary}"
+                                    Content="📁 Examinar" Click="BtnBrowse_Click"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Bottom" Margin="8,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="BtnImport" Style="{StaticResource BtnSuccess}"
+                                        Content="▶" Click="BtnImport_Click" Margin="0,0,8,0" ToolTip="Iniciar: importa al servidor por partes"/>
+                                <Button x:Name="BtnPausar" Style="{StaticResource BtnSecondary}"
+                                        Content="⏸" Click="BtnPausar_Click" Margin="0,0,8,0" IsEnabled="False" ToolTip="Pausar / continuar import servidor"/>
+                                <Button x:Name="BtnDetener" Style="{StaticResource BtnSecondary}"
+                                        Content="⏹" Click="BtnDetener_Click" Margin="0,0,8,0" IsEnabled="False" ToolTip="Detener import servidor"/>
+                                <Button x:Name="BtnImportLocal" Style="{StaticResource BtnPrimary}"
+                                        Content="⬇" Click="BtnImportLocal_Click" Margin="0,0,8,0" ToolTip="Local: importa a SQLite sin servidor (puede correr al mismo tiempo)"/>
+                                <Button x:Name="BtnPausarLocal" Style="{StaticResource BtnSecondary}"
+                                        Content="⏸" Click="BtnPausarLocal_Click" Margin="0,0,8,0" IsEnabled="False" ToolTip="Pausar / continuar import local"/>
+                                <Button x:Name="BtnDetenerLocal" Style="{StaticResource BtnSecondary}"
+                                        Content="⏹" Click="BtnDetenerLocal_Click" IsEnabled="False" ToolTip="Detener import local"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Configuración de importación (solo admin) -->
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="0"/>
+                            <ColumnDefinition Width="0"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Visibility="Collapsed">
+                            <TextBlock Text="Proceso destino (opcional)" Style="{StaticResource TextLabel}"/>
+                            <ComboBox x:Name="CmbProcesoImport" Margin="0,0,0,0" SelectedIndex="0">
+                                <ComboBoxItem Content="— Sin proceso (padrón)"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Etapa" Style="{StaticResource TextLabel}"/>
+                            <ComboBox x:Name="CmbEtapaImport" SelectedIndex="0">
+                                <ComboBoxItem Content="Inscripción"/>
+                                <ComboBoxItem Content="Examen"/>
+                                <ComboBoxItem Content="Control biométrico"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="Dedo" Style="{StaticResource TextLabel}"/>
+                            <ComboBox x:Name="CmbDedoImport" SelectedIndex="1">
+                                <ComboBoxItem Content="Pulgar"/>
+                                <ComboBoxItem Content="Índice"/>
+                                <ComboBoxItem Content="Medio"/>
+                                <ComboBoxItem Content="Anular"/>
+                                <ComboBoxItem Content="Meñique"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkOmitirExistentes" Content="Omitir ya importados" IsChecked="True" Margin="0,0,16,0" FontSize="11" VerticalAlignment="Center"
+                                  ToolTip="No vuelve a leer ni extraer huellas que ya están en local o en el servidor (mismo DNI, mano, dedo, proceso y etapa)"/>
+                        <CheckBox x:Name="ChkBloquearImport" Content="Bloquear inconsistentes" IsChecked="True" Margin="0,0,16,0" FontSize="11" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="ChkObservarImport" Content="Observar en lugar de descartar" IsChecked="True" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock Text="Procesos:" VerticalAlignment="Center" Margin="16,0,6,0" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                        <ComboBox x:Name="CmbWorkers" Width="70" SelectedIndex="1" ToolTip="Importaciones en paralelo (2 por defecto: el motor Java se satura con más)">
+                            <ComboBoxItem Content="1"/>
+                            <ComboBoxItem Content="2"/>
+                            <ComboBoxItem Content="4"/>
+                            <ComboBoxItem Content="6"/>
+                            <ComboBoxItem Content="8"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock Text="Si seleccionas un proceso, las huellas se asociarán a ese proceso y etapa. Dedo por defecto Índice. Igual que registro individual: verifica duplicado (409) y consistencia." Foreground="{DynamicResource TextTertiary}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Progress -->
+            <Border x:Name="ProgressPanel" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock x:Name="ProgressStatus" Text="Importando..."
+                                   Foreground="{DynamicResource TextPrimary}" FontSize="14"
+                                   FontWeight="Medium" FontFamily="Segoe UI" DockPanel.Dock="Left"/>
+                        <TextBlock x:Name="ProgressPercent" Text="0%"
+                                   Foreground="{DynamicResource Primary}" FontSize="14"
+                                   FontWeight="Bold" FontFamily="Segoe UI"
+                                   HorizontalAlignment="Right" DockPanel.Dock="Right"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="ProgressBar" Height="8" Value="0" Maximum="100"
+                                 Background="{DynamicResource BgInputBrush}" Foreground="{DynamicResource Primary}"/>
+                    <TextBlock x:Name="ProgressDetail" Text=""
+                               Foreground="{DynamicResource TextSecondary}" FontSize="12"
+                               FontFamily="Segoe UI" Margin="0,8,0,0"/>
+                    <Border Background="{DynamicResource BgInputBrush}" CornerRadius="10" MaxHeight="220" Margin="0,10,0,0" Padding="10" BorderThickness="1" BorderBrush="{DynamicResource BgHoverBrush}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <Border CornerRadius="12" Padding="8,3" Background="{DynamicResource Primary}">
+                                    <TextBlock x:Name="TxtBadge" Text="0 huellas" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                </Border>
+                                <TextBlock Text="Detalle por huella (der + izq)" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260">
+                                <ItemsControl x:Name="LstDetalle">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="6" Padding="8,4" Margin="0,0,0,4" Background="Transparent">
+                                                <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Result -->
+            <Border x:Name="ResultPanel" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,16,0,0">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock x:Name="ResultIcon" Text="✓" FontSize="40"
+                               HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="ResultText" FontSize="18" FontWeight="Bold"
+                               FontFamily="Segoe UI" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="ResultDetail" FontSize="13"
+                               Foreground="{DynamicResource TextSecondary}"
+                               FontFamily="Segoe UI" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

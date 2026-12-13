@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admisión Biométrica | Portal administrativo</title>
+  <link rel="stylesheet" href="assets/portal.css?v=descarga-confirmada">
+  <script defer src="assets/portal.js?v=descarga-confirmada"></script>
+</head>
+<body>
+  <main>
+    <section id="login" class="login">
+      <div class="login-brand">
+        <div class="login-identity">
+          <div class="login-logo"><img src="assets/logo-una-puno.png" alt="Escudo de la UNA Puno" width="76" height="76"></div>
+          <p class="university"><span>Universidad Nacional</span><strong>DEL ALTIPLANO<br>PUNO</strong></p>
+          <hr>
+          <h1>Admisión Biométrica</h1>
+          <p class="login-purpose">Portal administrativo de postulantes</p>
+        </div>
+        <p class="login-credit">Dirección de Admisión · UNA Puno</p>
+      </div>
+      <form id="login-form" class="login-form">
+        <div class="login-heading"><h2>Acceso institucional</h2><p>Ingresa tus credenciales para iniciar sesión.</p></div>
+        <label>Correo registrado en Admisión<input name="email" type="email" autocomplete="username" required></label>
+        <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary">Iniciar sesión <span aria-hidden="true">→</span></button>
+        <p id="login-error" role="alert" class="error"></p>
+      </form>
+    </section>
+    <section id="workspace" hidden>
+      <header class="desktop-top">
+        <button id="toggle-sidebar" class="desktop-menu" aria-label="Mostrar u ocultar menú" aria-controls="sidebar" aria-expanded="true">☰</button>
+        <strong>Dirección de Admisión</strong>
+        <form id="global-search" role="search"><input name="q" aria-label="Buscar postulante" placeholder="Buscar postulante…" autocomplete="off"></form>
+        <button id="logout" class="quiet">Cerrar sesión</button>
+      </header>
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+          <img src="assets/logo-una-puno.png" alt="Escudo de la UNA Puno" width="52" height="58">
+          <strong>UNA PUNO</strong>
+          <small>Universidad Nacional del Altiplano</small>
+          <label for="work-process">Proceso de trabajo</label>
+          <select id="work-process"><option value="">Todas las convocatorias</option></select>
+        </div>
+        <nav aria-label="Gestión de Admisión">
+          <p>Gestión de Admisión</p>
+          <button data-view="dashboard" aria-current="page"><span aria-hidden="true">⌂</span> Panel general</button>
+          <button data-view="people"><span aria-hidden="true">☷</span> Postulantes</button>
+          <button data-view="processes"><span aria-hidden="true">▤</span> Procesos de admisión</button>
+          <button data-view="audit"><span aria-hidden="true">◷</span> Auditoría</button>
+          <button id="open-download" type="button" aria-haspopup="dialog"><span aria-hidden="true">↓</span> Descargar para Windows</button>
+        </nav>
+        <div class="sidebar-account"><span class="avatar" id="account-initial" aria-hidden="true"></span><div><strong id="account-name"></strong><small>Administrador</small></div></div>
+      </aside>
+      <div class="desktop-content">
+        <div class="workspace-tab" id="workspace-tab">Panel general</div>
+        <p id="workspace-error" role="alert" class="error"></p>
+        <section id="dashboard-view" class="desk-view">
+          <header class="dashboard-banner"><div><h1>Panel general</h1><p id="dashboard-process"></p></div><button class="quiet" id="refresh-dashboard">Actualizar panel</button></header>
+          <div class="metrics">
+            <article class="card"><h2>Postulantes</h2><strong id="metric-people">—</strong></article>
+            <article class="card"><h2>Inscritos</h2><strong id="metric-admitted">—</strong><small>Confirmados por Admisión</small></article>
+            <article class="card"><h2>Huellas registradas</h2><strong id="metric-prints">—</strong></article>
+            <article class="card"><h2>Huellas observadas</h2><strong id="metric-observed">—</strong><small>Por revisar</small></article>
+          </div>
+          <section class="card activity"><h2>Capturas de los últimos 7 días</h2><div id="activity-chart" class="activity-chart"></div></section>
+        </section>
+        <section id="people-view" class="desk-view" hidden>
+          <div class="module-heading"><h1>Postulantes</h1></div>
+          <section class="card directory" aria-label="Directorio de postulantes">
+            <div class="people-toolbar">
+              <form id="search-form" role="search">
+                <input name="q" aria-label="Buscar por DNI o nombre" placeholder="Buscar por DNI o nombre" autocomplete="off">
+                <button class="quiet">Buscar</button>
+              </form>
+              <span id="people-count" class="people-count"></span>
+              <div class="people-actions">
+                <button class="quiet" data-sync="inscritos">Actualizar inscritos</button>
+                <button class="quiet" data-sync="nombres">Actualizar datos</button>
+                <button class="primary" data-sync="todo">Sincronizar</button>
+                <button class="quiet" id="refresh-people">Actualizar</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table class="people-table"><thead><tr><th>DNI</th><th>Nombres</th><th>Apellidos</th><th>Convocatoria de Admisión</th><th>Estado de Admisión</th><th>Acción</th></tr></thead><tbody id="results"></tbody></table></div>
+            <p id="list-status" role="status"></p>
+            <p id="sync-status" role="status"></p>
+            <div class="pagination"><button id="previous" class="quiet">‹ Anterior</button><span id="page-number"></span><button id="next" class="quiet">Siguiente ›</button></div>
+          </section>
+        </section>
+        <section id="processes-view" class="desk-view" hidden>
+          <div class="module-heading"><h1>Procesos de admisión</h1><p>Consulta y edita las convocatorias.</p></div>
+          <section class="card directory">
+            <div class="table-wrap"><table><thead><tr><th>Código</th><th>Convocatoria</th><th>Estado</th><th><span class="sr-only">Acciones</span></th></tr></thead><tbody id="process-results"></tbody></table></div>
+          </section>
+        </section>
+        <section id="audit-view" class="desk-view" hidden>
+          <div class="module-heading"><h1>Auditoría</h1><p>Cambios en postulantes y convocatorias.</p></div>
+          <section class="card directory">
+            <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th></tr></thead><tbody id="audit-results"></tbody></table></div>
+            <p id="audit-status" role="status"></p>
+            <div class="pagination"><button id="audit-previous" class="quiet">Anterior</button><span id="audit-page"></span><button id="audit-next" class="quiet">Siguiente</button></div>
+          </section>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog id="download-dialog" aria-labelledby="download-title" aria-describedby="download-description">
+    <h2 id="download-title">¿Descargar FingerLog para Windows?</h2>
+    <p id="download-description">Se descargará el paquete de instalación en formato ZIP.</p>
+    <div class="download-actions">
+      <button id="cancel-download" class="quiet" type="button" autofocus>Cancelar</button>
+      <button id="confirm-download" type="button">Descargar</button>
+    </div>
+  </dialog>
+  <dialog id="profile">
+    <div class="dialog-header"><div><p class="eyebrow">Ficha del postulante</p><h2 id="profile-name"></h2><p id="profile-dni"></p></div><button id="close-profile" class="quiet" aria-label="Cerrar ficha">✕</button></div>
+    <p id="profile-error" class="error" role="alert"></p>
+    <div id="profile-content" hidden>
+      <form id="edit-form" class="edit-form"><label>Nombres<input name="nombres" required maxlength="200"></label><label>Apellidos<input name="apellidos" required maxlength="200"></label><button class="primary">Guardar</button></form>
+      <p id="save-status" role="status"></p>
+      <div class="filters evidence-filters">
+        <label>Etapa<select id="stage"><option value="">Todas las etapas</option><option value="inscripcion">Inscripción</option><option value="examen">Examen</option><option value="control_biometrico">Control biométrico</option></select></label>
+      </div>
+      <div class="evidence">
+        <section><h3>Fotografía</h3><div id="photo" class="photo"></div></section>
+        <section><h3>Huellas registradas</h3><div id="prints" class="prints"></div></section>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="process-dialog">
+    <div class="dialog-header"><div><p class="eyebrow" id="process-code"></p><h2>Editar convocatoria</h2></div><button id="close-process" class="quiet" aria-label="Cerrar edición">✕</button></div>
+    <form id="edit-process-form" class="edit-form">
+      <label>Nombre<input name="nombre" required maxlength="200"></label>
+      <label>Estado<select name="estado"><option value="activo">Activo</option><option value="archivado">Archivado</option></select></label>
+      <button class="primary">Guardar</button>
+    </form>
+    <p id="edit-process-status" role="status"></p>
+  </dialog>
+</body>
+</html>

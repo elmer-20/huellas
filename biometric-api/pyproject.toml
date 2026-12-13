@@ -1,0 +1,28 @@
+[project]
+name = "biometric-api"
+version = "2.0.0"
+description = "API biométrica multi-tenant con SourceAFIS, PostgreSQL y Redis"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.6",
+    "sqlalchemy>=2.0.0",
+    "pymysql[rsa]>=1.1.1",
+    "redis>=5.0.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "alembic>=1.13.0",
+    "jpype1>=1.5.2",
+    "Pillow>=10.4.0",
+    "python-multipart>=0.0.9",
+    "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.6.0"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+[tool.setuptools.packages.find]
+include = ["app*"]

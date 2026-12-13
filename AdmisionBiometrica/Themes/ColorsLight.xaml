@@ -1,0 +1,85 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Primary -->
+    <Color x:Key="PrimaryColor">#183B60</Color>
+    <Color x:Key="PrimaryHoverColor">#244F78</Color>
+    <Color x:Key="PrimaryPressedColor">#102C49</Color>
+
+    <!-- Success -->
+    <Color x:Key="SuccessColor">#10B981</Color>
+    <Color x:Key="SuccessBgColor">#D1FAE5</Color>
+    <Color x:Key="SuccessFgColor">#065F46</Color>
+
+    <!-- Warning -->
+    <Color x:Key="WarningColor">#F59E0B</Color>
+    <Color x:Key="WarningBgColor">#FEF3C7</Color>
+    <Color x:Key="WarningFgColor">#92400E</Color>
+
+    <!-- Danger -->
+    <Color x:Key="DangerColor">#EF4444</Color>
+    <Color x:Key="DangerHoverColor">#DC2626</Color>
+    <Color x:Key="DangerBgColor">#FEE2E2</Color>
+    <Color x:Key="DangerFgColor">#991B1B</Color>
+
+    <!-- Info -->
+    <Color x:Key="InfoColor">#3B82F6</Color>
+    <Color x:Key="InfoBgColor">#DBEAFE</Color>
+    <Color x:Key="InfoFgColor">#1E40AF</Color>
+    <Color x:Key="AccentColor">#B39559</Color>
+
+    <!-- Background (Light theme) -->
+    <Color x:Key="BgMain">#F3F5F7</Color>
+    <Color x:Key="BgSidebar">#FFFFFF</Color>
+    <Color x:Key="BgCard">#FFFFFF</Color>
+    <Color x:Key="BgInput">#F8FAFC</Color>
+    <Color x:Key="BgHover">#EAF0F6</Color>
+    <Color x:Key="BgSelected">#183B60</Color>
+    <Color x:Key="PreviewBg">#111827</Color>
+
+    <!-- Text -->
+    <Color x:Key="TextPrimaryColor">#192D42</Color>
+    <Color x:Key="TextSecondaryColor">#586B7E</Color>
+    <Color x:Key="TextTertiaryColor">#718296</Color>
+
+    <!-- Borders -->
+    <Color x:Key="BorderColor">#DFE5EC</Color>
+    <Color x:Key="BorderHoverColor">#CBD5E1</Color>
+
+    <!-- Brushes -->
+    <SolidColorBrush x:Key="Primary" Color="{StaticResource PrimaryColor}"/>
+    <SolidColorBrush x:Key="PrimaryHover" Color="{StaticResource PrimaryHoverColor}"/>
+    <SolidColorBrush x:Key="PrimaryPressed" Color="{StaticResource PrimaryPressedColor}"/>
+    <SolidColorBrush x:Key="Success" Color="{StaticResource SuccessColor}"/>
+    <SolidColorBrush x:Key="SuccessBg" Color="{StaticResource SuccessBgColor}"/>
+    <SolidColorBrush x:Key="SuccessFg" Color="{StaticResource SuccessFgColor}"/>
+    <SolidColorBrush x:Key="Warning" Color="{StaticResource WarningColor}"/>
+    <SolidColorBrush x:Key="WarningBg" Color="{StaticResource WarningBgColor}"/>
+    <SolidColorBrush x:Key="WarningFg" Color="{StaticResource WarningFgColor}"/>
+    <SolidColorBrush x:Key="Danger" Color="{StaticResource DangerColor}"/>
+    <SolidColorBrush x:Key="DangerHover" Color="{StaticResource DangerHoverColor}"/>
+    <SolidColorBrush x:Key="DangerBg" Color="{StaticResource DangerBgColor}"/>
+    <SolidColorBrush x:Key="DangerFg" Color="{StaticResource DangerFgColor}"/>
+    <SolidColorBrush x:Key="Info" Color="{StaticResource InfoColor}"/>
+    <SolidColorBrush x:Key="InfoBg" Color="{StaticResource InfoBgColor}"/>
+    <SolidColorBrush x:Key="InfoFg" Color="{StaticResource InfoFgColor}"/>
+    <SolidColorBrush x:Key="Accent" Color="{StaticResource AccentColor}"/>
+    <SolidColorBrush x:Key="BgMainBrush" Color="{StaticResource BgMain}"/>
+    <SolidColorBrush x:Key="BgSidebarBrush" Color="{StaticResource BgSidebar}"/>
+    <SolidColorBrush x:Key="BgCardBrush" Color="{StaticResource BgCard}"/>
+    <SolidColorBrush x:Key="BgInputBrush" Color="{StaticResource BgInput}"/>
+    <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHover}"/>
+    <SolidColorBrush x:Key="BgSelectedBrush" Color="{StaticResource BgSelected}"/>
+    <SolidColorBrush x:Key="PreviewBgBrush" Color="{StaticResource PreviewBg}"/>
+    <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}"/>
+    <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}"/>
+    <SolidColorBrush x:Key="TextTertiary" Color="{StaticResource TextTertiaryColor}"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
+    <SolidColorBrush x:Key="BorderHoverBrush" Color="{StaticResource BorderHoverColor}"/>
+
+    <!-- Shadows -->
+    <DropShadowEffect x:Key="CardShadow" Color="#000000" BlurRadius="16" ShadowDepth="2" Opacity="0.035" Direction="270"/>
+    <DropShadowEffect x:Key="ButtonShadow" Color="#183B60" BlurRadius="12" ShadowDepth="0" Opacity="0.2"/>
+    <DropShadowEffect x:Key="IconGlow" Color="#183B60" BlurRadius="25" ShadowDepth="0" Opacity="0.3"/>
+
+</ResourceDictionary>

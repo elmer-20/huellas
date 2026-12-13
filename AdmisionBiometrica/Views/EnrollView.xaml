@@ -1,0 +1,101 @@
+<UserControl x:Class="AdmisionBiometrica.Views.EnrollView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource BgMainBrush}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,0,20">
+
+            <!-- Datos card -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Datos del postulante" Foreground="{DynamicResource TextPrimary}"
+                               FontSize="15" FontWeight="SemiBold" FontFamily="Segoe UI" Margin="0,0,0,16"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Documento (DNI)" Style="{StaticResource TextLabel}"/>
+                            <TextBox x:Name="TxtDocumento"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Visibility="Collapsed" Text="ID Proceso" Style="{StaticResource TextLabel}"/>
+                            <TextBox Visibility="Collapsed" x:Name="TxtIdProceso"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="ID Etapa" Style="{StaticResource TextLabel}"/>
+                            <TextBox x:Name="TxtIdEtapa"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Huellas card -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Huella derecha -->
+                <Border Grid.Column="0" Style="{StaticResource Card}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Huella Derecha" Foreground="{DynamicResource TextPrimary}"
+                                   FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI"
+                                   HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                        <Border Background="{DynamicResource PreviewBgBrush}" CornerRadius="8" Width="240" Height="320" Margin="0,0,0,12">
+                            <Image x:Name="ImgDerecha" Stretch="Uniform"/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="BtnScanDerecha" Style="{StaticResource BtnPrimary}"
+                                    Content="📷 Scanner" Click="BtnScanDerecha_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnFileDerecha" Style="{StaticResource BtnSecondary}"
+                                    Content="📁 Archivo" Click="BtnFileDerecha_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Huella izquierda -->
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Huella Izquierda" Foreground="{DynamicResource TextPrimary}"
+                                   FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI"
+                                   HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                        <Border Background="{DynamicResource PreviewBgBrush}" CornerRadius="8" Width="240" Height="320" Margin="0,0,0,12">
+                            <Image x:Name="ImgIzquierda" Stretch="Uniform"/>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="BtnScanIzquierda" Style="{StaticResource BtnPrimary}"
+                                    Content="📷 Scanner" Click="BtnScanIzquierda_Click" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnFileIzquierda" Style="{StaticResource BtnSecondary}"
+                                    Content="📁 Archivo" Click="BtnFileIzquierda_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Action -->
+            <StackPanel HorizontalAlignment="Center" Margin="0,20,0,0">
+                <Button x:Name="BtnEnroll" Style="{StaticResource BtnSuccess}"
+                        Content="✓ Enrolar Postulante" FontSize="15" Padding="32,12"
+                        Click="BtnEnroll_Click" IsEnabled="False"/>
+            </StackPanel>
+
+            <!-- Result -->
+            <Border x:Name="ResultPanel" Style="{StaticResource Card}" Margin="0,16,0,0" Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock x:Name="ResultText" FontSize="15" FontWeight="SemiBold"
+                               FontFamily="Segoe UI" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

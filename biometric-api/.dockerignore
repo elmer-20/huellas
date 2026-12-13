@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!app/
+!app/**
+!alembic.ini
+!alembic/
+!alembic/**
+!sourceafis/
+!sourceafis/jars/
+!sourceafis/jars/*.jar
+**/__pycache__/
+**/*.pyc

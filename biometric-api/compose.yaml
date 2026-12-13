@@ -1,0 +1,66 @@
+name: admision-biometrica
+
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql+pymysql://biometric:${MYSQL_PASSWORD:?Configura MYSQL_PASSWORD en .env.docker}@mysql:3306/biometric?charset=utf8mb4
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?Configura SECRET_KEY en .env.docker}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?Configura ADMIN_API_KEY en .env.docker}
+      BIOMETRIC_LOOKUP_TOKEN: ${BIOMETRIC_LOOKUP_TOKEN:?Configura BIOMETRIC_LOOKUP_TOKEN en .env.docker}
+      BIOMETRIC_LOOKUP_TENANT_ID: "1"
+      BIOMETRIC_LOOKUP_ADMISSION_TOKEN: ${BIOMETRIC_LOOKUP_ADMISSION_TOKEN:-}
+      PORTAL_TENANT_ID: "1"
+      PORTAL_SECURE_COOKIE: ${PORTAL_SECURE_COOKIE:-true}
+      DESKTOP_API_URL: ${DESKTOP_API_URL:-}
+      BIOMETRIC_ROOT_PATH: ${BIOMETRIC_ROOT_PATH:-}
+      JARS_DIR: /srv/biometric/sourceafis/jars
+      STORAGE_DIR: /srv/biometric/storage/huellas
+    ports:
+      - "${BIOMETRIC_BIND:-127.0.0.1}:${BIOMETRIC_PORT:-8080}:8080"
+    volumes:
+      - huellas:/srv/biometric/storage/huellas
+      - ./distribucion:/srv/biometric/distribucion:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: biometric
+      MYSQL_USER: biometric
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Configura MYSQL_PASSWORD en .env.docker}
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'mysql --protocol=tcp -h 127.0.0.1 -u "$${MYSQL_USER}" --password="$${MYSQL_PASSWORD}" "$${MYSQL_DATABASE}" -N -e "SELECT 1"']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  mysql:
+  huellas:

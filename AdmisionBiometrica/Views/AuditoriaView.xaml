@@ -1,0 +1,53 @@
+<UserControl x:Class="AdmisionBiometrica.Views.AuditoriaView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource BgMainBrush}">
+    <Grid Margin="0,0,0,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button x:Name="BtnRecargar" Style="{StaticResource BtnSecondary}" Content="Recargar" Click="BtnRecargar_Click" Padding="14,7" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="CmbAccion" Width="170" SelectedIndex="0" SelectionChanged="CmbAccion_SelectionChanged">
+                        <ComboBoxItem Content="Todas"/>
+                        <ComboBoxItem Content="enroll_rechazado_409"/>
+                        <ComboBoxItem Content="enroll_rechazado_422"/>
+                        <ComboBoxItem Content="aprobar_huella"/>
+                        <ComboBoxItem Content="rechazar_huella"/>
+                    </ComboBox>
+                </StackPanel>
+                <TextBlock x:Name="TxtInfo" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Right" DockPanel.Dock="Right"/>
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+            <DataGrid x:Name="DgLogs" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderThickness="0"
+                      Background="Transparent" RowHeight="42" FontSize="11"
+                      EnableRowVirtualization="True" VirtualizingStackPanel.IsVirtualizing="True">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Fecha" Binding="{Binding [fecha]}" Width="135"/>
+                    <DataGridTextColumn Header="Usuario" Binding="{Binding [actor]}" Width="110"/>
+                    <DataGridTextColumn Header="Acción" Binding="{Binding [accion]}" Width="140"/>
+                    <DataGridTextColumn Header="Persona" Binding="{Binding [persona_id]}" Width="70"/>
+                    <DataGridTemplateColumn Header="Detalle" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding [metadatos_str]}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Opacity="0.85" Margin="4,4"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="Archivo" Width="65">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource BtnSecondary}" Content="👁" Padding="6,3" FontSize="13" Click="BtnVerDetalle_Click" Tag="{Binding}" ToolTip="Ver archivo"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+    </Grid>
+</UserControl>
