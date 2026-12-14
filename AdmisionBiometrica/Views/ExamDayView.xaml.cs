@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.IO.Compression;
 using Microsoft.Win32;
 
 namespace AdmisionBiometrica.Views;
@@ -15,7 +16,6 @@ public partial class ExamDayView : UserControl
 {
     private readonly ScannerService _scanner;
     private readonly BackendService _backend;
-    private Services.ExamTransferPackage? Offline => App.OfflineExamPackage;
     private byte[]? _capture;
     private string? _controlId, _previewId;
     private JsonElement _references;
@@ -25,7 +25,6 @@ public partial class ExamDayView : UserControl
     private Task? _automaticTask;
     private int _automaticGeneration, _displayGeneration;
     private int _validRows;
-    private List<Services.OfflineDistributionWorkbook.Row> _offlineValidDistribution = new();
     private int _manualLookupGeneration;
     private string? _manualConfirmedDni;
     public sealed record ProcessItem(int Id, string Codigo, string Nombre)
@@ -45,9 +44,9 @@ public partial class ExamDayView : UserControl
         InitializeComponent();
         _scanner = scanner;
         _backend = backend;
-        DistributionTab.Visibility = App.UserRol == 1 && !App.OfflineExamMode ? Visibility.Visible : Visibility.Collapsed;
+        DistributionTab.Visibility = App.UserRol == 1 ? Visibility.Visible : Visibility.Collapsed;
         ResolutionPanel.Visibility = App.UserRol == 1 ? Visibility.Visible : Visibility.Collapsed;
-        ExportOfflineResultsButton.Visibility = App.OfflineExamMode ? Visibility.Visible : Visibility.Collapsed;
+        ExportProcessMediaButton.Visibility = App.UserRol == 1 ? Visibility.Visible : Visibility.Collapsed;
         Loaded += async (_, _) =>
         {
             if (!_loaded) { _loaded = true; await Run(LoadProcesses); }
@@ -98,13 +97,6 @@ public partial class ExamDayView : UserControl
         var process = ActiveProcess.Required;
         Processes.ItemsSource = new[] { new ProcessItem(process.Id, process.Code, process.Name) };
         Processes.SelectedIndex = 0;
-        if (App.OfflineExamMode)
-        {
-            await RefreshAttendanceCountsAsync();
-            Status.Text = "Modo sin conexión · asistencia local del proceso incluido en el paquete.";
-            AutoState.Text = "Lector local listo · coloque la huella del postulante";
-            return;
-        }
         await _backend.EnsureExamSessionAsync();
         await RefreshAttendanceCountsAsync();
         Status.Text = "Coloque su huella para verificar la asistencia automáticamente.";
@@ -114,12 +106,6 @@ public partial class ExamDayView : UserControl
 
     private async Task RefreshAttendanceCountsAsync()
     {
-        if (Offline is { } offline)
-        {
-            DoorAttendanceCount.Text = offline.DoorAttendanceCount.ToString("N0");
-            BiometricAttendanceCount.Text = offline.BiometricAttendanceCount.ToString("N0");
-            return;
-        }
         try
         {
             var counts = await _backend.ExamGetAsync($"{ProcessId}/attendance-counts");
@@ -213,9 +199,9 @@ public partial class ExamDayView : UserControl
         _automaticTask = null;
         _automaticCts = null;
         if (!_loaded || !IsLoaded || !IsVisible || ModeTabs.SelectedIndex != 0 || Processes.SelectedItem is not ProcessItem p ||
-            (!App.OfflineExamMode && App.ExamToken.Length == 0))
+            App.ExamToken.Length == 0)
         {
-            AutoState.Text = !App.OfflineExamMode && App.ExamToken.Length == 0 ? "Esperando validación de sesión del servidor" : "Lectura automática pausada";
+            AutoState.Text = App.ExamToken.Length == 0 ? "Esperando validación de sesión del servidor" : "Lectura automática pausada";
             return;
         }
         _automaticCts = new CancellationTokenSource();
@@ -249,9 +235,7 @@ public partial class ExamDayView : UserControl
                     AutoState.Text = "Verificando huella...";
                     try
                     {
-                        var result = App.OfflineExamMode
-                            ? await ScanOfflineAsync(image, null)
-                            : await _backend.ExamScanAsync(p.Id, image, "", "", null, token);
+                        var result = await _backend.ExamScanAsync(p.Id, image, "", "", null, token);
                         token.ThrowIfCancellationRequested();
                         await ShowResult(result, false, true);
                     }
@@ -329,21 +313,18 @@ public partial class ExamDayView : UserControl
         CandidateAlert.Text = S(candidate, "alerta");
         var photo = S(candidate, "foto_b64");
         // Usar la misma API de fotos que el panel de postulantes, filtrada por proceso.
-        if (!App.OfflineExamMode)
+        try
         {
-            try
-            {
-                var photoBytes = await _backend.GetFotoAsync(dni, ProcessId);
-                if (display != _displayGeneration) return;
-                if (photoBytes is { Length: > 0 }) photo = Convert.ToBase64String(photoBytes);
-            }
-            catch (Exception ex)
-            {
-                if (photo.Length == 0) PhotoStatus.Text = "No se pudo cargar la foto: " + ex.Message;
-            }
+            var photoBytes = await _backend.GetFotoAsync(dni, ProcessId);
+            if (display != _displayGeneration) return;
+            if (photoBytes is { Length: > 0 }) photo = Convert.ToBase64String(photoBytes);
+        }
+        catch (Exception ex)
+        {
+            if (photo.Length == 0) PhotoStatus.Text = "No se pudo cargar la foto: " + ex.Message;
         }
         // Completar solo con una foto vinculada a esta inscripción, nunca con la foto global por DNI.
-        if (enrich && !App.OfflineExamMode && (photo.Length == 0 || S(candidate, "programa").Length == 0 || S(candidate, "modalidad").Length == 0))
+        if (enrich && (photo.Length == 0 || S(candidate, "programa").Length == 0 || S(candidate, "modalidad").Length == 0))
         {
             try
             {
@@ -365,7 +346,7 @@ public partial class ExamDayView : UserControl
     private async Task ShowResult(JsonElement result, bool declaredDni, bool automatic = false)
     {
         _controlId = S(result, "control_id");
-        if (!App.OfflineExamMode && _capture is { } capture &&
+        if (_capture is { } capture &&
             result.TryGetProperty("asistencia", out var attendance) && attendance.ValueKind == JsonValueKind.Object &&
             result.TryGetProperty("candidato", out var candidate) && candidate.ValueKind == JsonValueKind.Object)
         {
@@ -390,95 +371,13 @@ public partial class ExamDayView : UserControl
                 QueueProfile(person);
         }
         if (result.TryGetProperty("referencias", out var references)) ShowComparisons(result, references);
-        else if (!App.OfflineExamMode) ShowEvidence(await _backend.ExamGetAsync($"{ProcessId}/controls/{_controlId}/evidence"));
+        else ShowEvidence(await _backend.ExamGetAsync($"{ProcessId}/controls/{_controlId}/evidence"));
         SaveIncident.IsEnabled = declaredDni && state != "verificado";
         ManualAttendance.IsEnabled = declaredDni && state == "validacion_manual_pendiente";
         // Solo la atención manual iniciada por el operador pausa las nuevas lecturas.
         _reviewPending = declaredDni && state != "verificado";
         AutoState.Text = _reviewPending ? "Atención manual en curso · lectura pausada mientras confirma"
             : "Retire y vuelva a colocar el dedo: cada contacto realiza una nueva búsqueda";
-    }
-
-    private Task<JsonElement> ScanOfflineAsync(byte[] image, string? declaredDni)
-    {
-        var package = Offline ?? throw new InvalidOperationException("No hay un padrón offline abierto.");
-        Services.ExamTransferPackage.Candidate? candidate = null;
-        Services.ExamTransferPackage.Print? matchedPrint = null;
-        string state = "verificado", message = "Identidad verificada e inscripción confirmada.";
-        bool attended = false;
-        try
-        {
-            var match = package.Identify(image, declaredDni);
-            candidate = package.Find(match.Dni);
-            matchedPrint = match.Print;
-            attended = package.SaveAttendance(match.Dni, "biometrica", match.Print, image);
-            if (!attended) message = "La asistencia biométrica ya estaba registrada para este postulante.";
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or System.Security.Cryptography.CryptographicException)
-        {
-            if (!string.IsNullOrWhiteSpace(declaredDni))
-            {
-                try { candidate = package.Find(declaredDni); }
-                catch (InvalidOperationException) { }
-            }
-            state = candidate?.Incidente == true ? "incidente_identidad" : "validacion_manual_pendiente";
-            message = ex.Message;
-            var saved = package.SaveIncident(declaredDni ?? "", state, message, image,
-                hand: SelectedHand, finger: SelectedFinger);
-            _controlId = saved.Id.ToString();
-        }
-
-        if (matchedPrint is not null && candidate is not null)
-        {
-            _controlId = Guid.NewGuid().ToString();
-        }
-        candidate ??= null;
-        var candidateData = candidate is null ? null : OfflineCandidateData(candidate);
-        var references = matchedPrint is null ? new Dictionary<string, string>()
-            : new Dictionary<string, string> { [matchedPrint.Id.ToString()] = package.GetFingerprintImage(matchedPrint) };
-        var result = new Dictionary<string, object?>
-        {
-            ["control_id"] = _controlId ?? "",
-            ["estado"] = state,
-            ["mensaje"] = message,
-            ["mano"] = matchedPrint?.Mano ?? SelectedHand,
-            ["dedo"] = matchedPrint?.Dedo ?? SelectedFinger,
-            ["huella_coincidente_id"] = matchedPrint?.Id.ToString() ?? "",
-            ["score"] = "",
-            ["candidato"] = candidateData,
-            ["comparaciones"] = Array.Empty<object>(),
-            ["referencias"] = references,
-            ["asistencia"] = null,
-            ["coincidencias_otras_personas"] = Array.Empty<object>(),
-        };
-        return Task.FromResult(JsonSerializer.SerializeToElement(result));
-    }
-
-    private Dictionary<string, object?> OfflineCandidateData(Services.ExamTransferPackage.Candidate candidate)
-    {
-        var package = Offline!;
-        return new Dictionary<string, object?>
-        {
-            ["dni"] = candidate.Dni,
-            ["nombres"] = candidate.Nombres,
-            ["proceso"] = candidate.Proceso,
-            ["estado_admision"] = "INSCRITO",
-            ["programa"] = candidate.Programa,
-            ["pabellon"] = candidate.Pabellon,
-            ["aula"] = candidate.Aula,
-            ["asiento"] = candidate.Asiento,
-            ["modalidad"] = candidate.Modalidad,
-            ["foto_b64"] = candidate.FotoB64,
-            ["alerta"] = candidate.Incidente ? "Este postulante tiene un incidente pendiente." : "",
-            ["huellas_inscripcion"] = candidate.Huellas.Where(print => print.ProcesoId == package.Info.ProcesoId)
-                .Select(print => new Dictionary<string, object?>
-                {
-                    ["id"] = print.Id, ["mano"] = print.Mano, ["dedo"] = print.Dedo,
-                    ["imagen_b64"] = package.GetFingerprintImage(print),
-                }).ToArray(),
-            ["asistencias"] = package.GetAttendances().Where(row => row.Dni == candidate.Dni)
-                .Select(row => new { canal = row.Canal, fecha = row.Fecha, actor = row.Usuario }).ToArray(),
-        };
     }
 
     private void ShowEvidence(JsonElement evidence)
@@ -550,9 +449,7 @@ public partial class ExamDayView : UserControl
         {
             int pid = ProcessId;
             Status.Text = "Buscando postulante...";
-            var person = App.OfflineExamMode
-                ? JsonSerializer.SerializeToElement(OfflineCandidateData(Offline!.Find(dni)))
-                : await _backend.ExamGetAsync($"{pid}/candidate/{dni}?require_assignment=false&include_fingerprints=true");
+            var person = await _backend.ExamGetAsync($"{pid}/candidate/{dni}?require_assignment=false&include_fingerprints=true");
             if (generation != _manualLookupGeneration || ModeTabs.SelectedIndex != 0 || ProcessId != pid) return;
             await ShowPerson(person, false);
             SecondPrintTitle.Text = "Huella registrada";
@@ -596,9 +493,7 @@ public partial class ExamDayView : UserControl
         ManualAttendance.IsEnabled = SaveIncident.IsEnabled = false;
         if (_capture == null) throw new Exception("Capture la huella antes de ingresar la identificación manual.");
         CheckDni(ManualDni.Text.Trim());
-        var result = App.OfflineExamMode
-            ? await ScanOfflineAsync(_capture, ManualDni.Text.Trim())
-            : await _backend.ExamScanAsync(ProcessId, _capture, SelectedHand, SelectedFinger, ManualDni.Text.Trim());
+        var result = await _backend.ExamScanAsync(ProcessId, _capture, SelectedHand, SelectedFinger, ManualDni.Text.Trim());
         await ShowResult(result, true);
     });
 
@@ -610,27 +505,6 @@ public partial class ExamDayView : UserControl
         string text = incident ? "Se conservará la captura y las comparaciones como evidencia. No se confirmará asistencia."
             : "Se registrará asistencia por validación manual con su usuario.";
         if (MessageBox.Show(text, "Confirmar", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { Status.Text = "Confirmación cancelada."; return; }
-        if (App.OfflineExamMode)
-        {
-            if (!Guid.TryParse(_controlId, out var offlineId)) throw new InvalidOperationException("Control local inválido.");
-            if (incident)
-                Offline!.UpdateIncident(offlineId, "incidente_identidad", actionDescription);
-            else
-            {
-                if (_capture is not { } offlineCapture) throw new InvalidOperationException("Falta la captura para la asistencia manual.");
-                Offline!.SaveAttendance(ManualDni.Text.Trim(), "biometrica",
-                    new Services.ExamTransferPackage.Print(0, ProcessId, SelectedHand, SelectedFinger, ""), offlineCapture,
-                    "validacion_manual", actionDescription);
-                Offline.UpdateIncident(offlineId, "asistencia_manual", actionDescription);
-                await RefreshAttendanceCountsAsync();
-            }
-            Status.Text = incident ? "Incidente y evidencia guardados localmente." : "Asistencia manual guardada localmente.";
-            ManualAttendance.IsEnabled = SaveIncident.IsEnabled = false;
-            _reviewPending = false;
-            AutoState.Text = "Registro guardado localmente · listo para el siguiente postulante";
-            return;
-        }
-
         var result = await _backend.ExamPostAsync($"{ProcessId}/manual", new { control_id = _controlId, motivo = actionDescription, incidente = incident });
         if (!incident && _capture is { } capture &&
             result.TryGetProperty("asistencia", out var attendance) && attendance.ValueKind == JsonValueKind.Object)
@@ -650,16 +524,6 @@ public partial class ExamDayView : UserControl
         if (_manualConfirmedDni != ManualDni.Text.Trim()) throw new Exception("Espere a que se carguen los datos del DNI.");
         if (_capture == null) throw new Exception("Coloque el dedo en el lector antes de guardar.");
         if (string.IsNullOrWhiteSpace(App.UserEmail)) throw new InvalidOperationException("Se requiere un operador identificado.");
-        if (App.OfflineExamMode)
-        {
-            Offline!.SaveAttendance(_manualConfirmedDni, "biometrica",
-                new Services.ExamTransferPackage.Print(0, ProcessId, SelectedHand, SelectedFinger, ""), _capture,
-                "validacion_manual", "Validación manual del operador local.");
-            await RefreshAttendanceCountsAsync();
-            Reset();
-            Status.Text = "Asistencia manual guardada localmente.";
-            return;
-        }
         var pending = new Services.SqliteService.PendingExamAttendance(Guid.NewGuid().ToString(), App.UserEmail,
             ProcessId, _manualConfirmedDni, DateTimeOffset.UtcNow.ToString("O"), _capture);
         await App.Sqlite.EnqueueExamAttendanceAsync(pending);
@@ -721,15 +585,6 @@ public partial class ExamDayView : UserControl
         {
             int processId = ProcessId;
             if (!await FindDoor(processId, dni)) return;
-            if (App.OfflineExamMode)
-            {
-                Offline!.SaveAttendance(dni, "puerta");
-                DoorDni.Clear();
-                Status.Text = "Asistencia en puerta guardada localmente.";
-                await RefreshAttendanceCountsAsync();
-                _ = Dispatcher.InvokeAsync(() => DoorDni.Focus(), System.Windows.Threading.DispatcherPriority.Input);
-                return;
-            }
             await _backend.ExamPostAsync($"{processId}/door", new { dni });
             await RefreshAttendanceCountsAsync();
             DoorDni.Clear();
@@ -752,9 +607,7 @@ public partial class ExamDayView : UserControl
         JsonElement person;
         try
         {
-            person = App.OfflineExamMode
-                ? JsonSerializer.SerializeToElement(OfflineCandidateData(Offline!.Find(dni)))
-                : await _backend.ExamGetAsync($"{processId}/candidate/{dni}?include_fingerprints=true");
+            person = await _backend.ExamGetAsync($"{processId}/candidate/{dni}?include_fingerprints=true");
         }
         catch (Exception ex) when (ex.Message == "El DNI no está inscrito en este proceso.")
         {
@@ -799,8 +652,7 @@ public partial class ExamDayView : UserControl
     {
         var dialog = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = "Distribucion-examen.xlsx" };
         if (dialog.ShowDialog() != true) { Status.Text = "Descarga cancelada."; return; }
-        var workbook = App.OfflineExamMode ? Services.OfflineDistributionWorkbook.CreateTemplate()
-            : await _backend.ExamTemplateAsync();
+        var workbook = await _backend.ExamTemplateAsync();
         await File.WriteAllBytesAsync(dialog.FileName, workbook);
         Status.Text = "Plantilla guardada. Escriba el DNI como texto para conservar sus ocho dígitos.";
     });
@@ -811,42 +663,6 @@ public partial class ExamDayView : UserControl
         var pid = ProcessId;
         var dialog = new OpenFileDialog { Filter = "Excel (*.xlsx)|*.xlsx" };
         if (dialog.ShowDialog() != true) { Status.Text = "Carga cancelada."; return; }
-        if (App.OfflineExamMode)
-        {
-            var rows = Services.OfflineDistributionWorkbook.Read(dialog.FileName);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var preview = new List<object>();
-            _offlineValidDistribution = new();
-            foreach (var row in rows)
-            {
-                var errors = new List<string>();
-                if (!IsDni(row.Dni)) errors.Add("DNI debe tener ocho dígitos.");
-                if (!seen.Add(row.Dni)) errors.Add("DNI duplicado en el Excel.");
-                if (row.Pabellon.Length == 0) errors.Add("Falta pabellón.");
-                if (row.Aula.Length == 0) errors.Add("Falta aula.");
-                if (row.Asiento.Length == 0 || row.Asiento.Length > 20 || !row.Asiento.All(char.IsDigit))
-                    errors.Add("Asiento debe ser un número de hasta 20 dígitos.");
-                string names = "", program = row.Programa;
-                try
-                {
-                    var person = Offline!.Find(row.Dni);
-                    names = person.Nombres;
-                    if (program.Length == 0) program = person.Programa;
-                }
-                catch (InvalidOperationException) { errors.Add("DNI no inscrito en el proceso descargado."); }
-                if (program.Length == 0) errors.Add("Falta programa de estudios en el padrón.");
-                bool valid = errors.Count == 0;
-                if (valid) _offlineValidDistribution.Add(row with { Asiento = row.Asiento.PadLeft(2, '0'), Programa = program });
-                preview.Add(new { Fila = row.Number, Dni = row.Dni, Nombres = names, Programa = program,
-                    Pabellon = row.Pabellon, Aula = row.Aula, Asiento = row.Asiento, Error = valid ? "Válido" : string.Join(" | ", errors) });
-            }
-            _validRows = _offlineValidDistribution.Count;
-            ImportSummary.Text = $"{Path.GetFileName(dialog.FileName)} · {_validRows} válidos · {rows.Count - _validRows} con errores. Se guardará en este equipo.";
-            PreviewRows.ItemsSource = preview;
-            CommitExcel.IsEnabled = _validRows > 0;
-            Status.Text = "Vista previa local lista. Aún no se guardó la distribución.";
-            return;
-        }
         var result = await _backend.ExamPreviewAsync(pid, dialog.FileName);
         _previewId = S(result, "preview_id");
         _validRows = result.GetProperty("validos").GetInt32();
@@ -860,21 +676,6 @@ public partial class ExamDayView : UserControl
     });
     private async void CommitDistribution(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (App.OfflineExamMode)
-        {
-            if (App.UserRol != 1 || _offlineValidDistribution.Count == 0)
-                throw new Exception("No hay filas válidas para guardar como administrador local.");
-            if (MessageBox.Show($"¿Guardar {_offlineValidDistribution.Count} asignaciones en este equipo? Se actualizarán los datos del paquete local.",
-                "Confirmar distribución local", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            { Status.Text = "Importación cancelada."; return; }
-            foreach (var row in _offlineValidDistribution)
-                Offline!.UpdateAssignment(row.Dni, row.Programa, row.Pabellon, row.Aula, row.Asiento);
-            Status.Text = $"{_offlineValidDistribution.Count} asignaciones guardadas localmente.";
-            _offlineValidDistribution.Clear();
-            _validRows = 0;
-            CommitExcel.IsEnabled = false;
-            return;
-        }
         if (_previewId == null) throw new Exception("Valide el Excel primero.");
         if (MessageBox.Show($"¿Guardar {_validRows} asignaciones en {((ProcessItem)Processes.SelectedItem).Nombre}? Se actualizarán las ubicaciones existentes de esos DNI.",
             "Confirmar distribución", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) { Status.Text = "Importación cancelada."; return; }
@@ -885,25 +686,6 @@ public partial class ExamDayView : UserControl
 
     private async void LoadRecords(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (App.OfflineExamMode)
-        {
-            var package = Offline!;
-            AttendanceRows.ItemsSource = package.GetAttendances().Select(a =>
-            {
-                string name = "";
-                string modality = "", seat = "";
-                try { var candidate = package.Find(a.Dni); name = candidate.Nombres; modality = candidate.Modalidad; seat = candidate.Asiento; } catch (InvalidOperationException) { }
-                return new { Dni = a.Dni, Modalidad = modality, Nombres = name, Asiento = seat, Control = a.Canal,
-                    Condicion = a.Condicion,
-                    Fecha = LocalDate(a.Fecha.ToString("O")), Usuario = a.Usuario };
-            }).ToList();
-            IncidentRows.ItemsSource = package.GetIncidents().Select(i => new IncidentItem(
-                i.Id.ToString(), i.Dni, i.Estado + (i.Resolucion is null ? "" : " · resuelto: " + i.Resolucion),
-                i.ResolucionMotivo ?? i.Motivo, i.Usuario, LocalDate(i.Fecha.ToString("O")))).ToList();
-            await RefreshAttendanceCountsAsync();
-            Status.Text = "Registros locales consultados. Se incluirán en el ZIP de resultados.";
-            return;
-        }
         var result = await _backend.ExamGetAsync($"{ProcessId}/records");
         await RefreshAttendanceCountsAsync();
         AttendanceRows.ItemsSource = result.GetProperty("asistencias").EnumerateArray().Select(a => new {
@@ -914,26 +696,42 @@ public partial class ExamDayView : UserControl
             S(i, "control_id"), S(i, "dni"), S(i, "estado"), S(i, "motivo"), S(i, "actor"), LocalDate(S(i, "fecha")))).ToList();
         Status.Text = "Registros consultados. La asistencia en puerta y la biométrica son independientes.";
     });
+
+    private async void ExportProcessMedia(object sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (App.UserRol != 1) throw new InvalidOperationException("Solo el administrador puede descargar los archivos del proceso.");
+        var process = Processes.SelectedItem as ProcessItem ?? throw new InvalidOperationException("Seleccione un proceso activo.");
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Archivo ZIP (*.zip)|*.zip",
+            FileName = $"fotos-huellas-proceso-{process.Codigo}.zip",
+            AddExtension = true,
+            DefaultExt = ".zip",
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            Status.Text = "Descarga cancelada.";
+            return;
+        }
+
+        Status.Text = "Preparando fotos y huellas del proceso…";
+        var export = await _backend.ExamMediaArchiveAsync(process.Id);
+        var archiveBytes = export.Bytes;
+        await File.WriteAllBytesAsync(dialog.FileName, archiveBytes);
+
+        using var memory = new MemoryStream(archiveBytes, writable: false);
+        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+        int photos = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("fotos/", StringComparison.Ordinal));
+        int enrollmentPrints = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("huella_inscripcion/", StringComparison.Ordinal));
+        int examPrints = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("huella_examen/", StringComparison.Ordinal));
+        Status.Text = $"ZIP descargado: {photos} fotos, {enrollmentPrints} huellas de inscripción y " +
+                      $"{examPrints} huellas reconocidas del examen.\n{dialog.FileName}";
+        if (!string.IsNullOrWhiteSpace(export.PhotoError))
+            Status.Text += $"\nAviso del servicio de fotos: {export.PhotoError}";
+    });
     private async void ViewIncident(object sender, RoutedEventArgs e) => await Run(async () =>
     {
         if (IncidentRows.SelectedItem is not IncidentItem item) throw new Exception("Seleccione un incidente.");
-        if (App.OfflineExamMode)
-        {
-            if (!Guid.TryParse(item.Control, out var id)) throw new InvalidOperationException("Control local inválido.");
-            var incident = Offline!.GetIncidents().FirstOrDefault(row => row.Id == id)
-                ?? throw new InvalidOperationException("No se encontró la evidencia local.");
-            ModeTabs.SelectedIndex = 0;
-            _controlId = incident.Id.ToString();
-            _capture = Convert.FromBase64String(incident.CapturaB64);
-            SetImage(Captured, incident.CapturaB64, examCapture: true);
-            Comparisons.ItemsSource = null;
-            Reference.Source = null;
-            if (!string.IsNullOrWhiteSpace(incident.Dni))
-                await ShowPerson(JsonSerializer.SerializeToElement(OfflineCandidateData(Offline.Find(incident.Dni))), false);
-            Status.Text = $"Evidencia local {incident.Dni}: {incident.Estado}. {incident.Motivo}";
-            ManualAttendance.IsEnabled = SaveIncident.IsEnabled = false;
-            return;
-        }
         ModeTabs.SelectedIndex = 0;
         var evidence = await _backend.ExamGetAsync($"{ProcessId}/controls/{item.Control}/evidence");
         ShowEvidence(evidence);
@@ -949,42 +747,10 @@ public partial class ExamDayView : UserControl
         if (ResolutionReason.Text.Trim().Length < 5) throw new Exception("Escriba el motivo de la resolución.");
         if (MessageBox.Show($"¿Confirmar esta resolución para los incidentes pendientes del DNI {item.Dni} en este proceso? La evidencia se conserva y no se registra asistencia.",
             "Resolver incidente", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { Status.Text = "Resolución cancelada."; return; }
-        if (App.OfflineExamMode)
-        {
-            if (!Guid.TryParse(item.Control, out var id)) throw new InvalidOperationException("Control local inválido.");
-            Offline!.ResolveIncident(id, ((ComboBoxItem)Resolution.SelectedItem).Tag.ToString()!, ResolutionReason.Text.Trim());
-            ResolutionReason.Text = "";
-            await LoadOfflineRecordsAsync();
-            Status.Text = "Resolución guardada localmente; se enviará al importar los resultados.";
-            return;
-        }
         var result = await _backend.ExamPostAsync($"{ProcessId}/resolve", new { control_id = item.Control,
             decision = ((ComboBoxItem)Resolution.SelectedItem).Tag.ToString(), motivo = ResolutionReason.Text.Trim() });
         Status.Text = S(result, "mensaje");
         ResolutionReason.Text = "";
-    });
-
-    private Task LoadOfflineRecordsAsync()
-    {
-        if (Offline is not { } package) return Task.CompletedTask;
-        AttendanceRows.ItemsSource = package.GetAttendances().Select(a => new {
-            Dni = a.Dni, Nombres = package.Find(a.Dni).Nombres, Control = a.Canal,
-            Condicion = a.Condicion,
-            Fecha = LocalDate(a.Fecha.ToString("O")), Usuario = a.Usuario }).ToList();
-        IncidentRows.ItemsSource = package.GetIncidents().Select(i => new IncidentItem(
-            i.Id.ToString(), i.Dni, i.Estado + (i.Resolucion is null ? "" : " · resuelto: " + i.Resolucion),
-            i.ResolucionMotivo ?? i.Motivo, i.Usuario, LocalDate(i.Fecha.ToString("O")))).ToList();
-        return Task.CompletedTask;
-    }
-
-    private async void ExportOfflineResults(object sender, RoutedEventArgs e) => await Run(async () =>
-    {
-        var package = Offline ?? throw new InvalidOperationException("No hay un padrón offline abierto.");
-        var dialog = new SaveFileDialog { Filter = "Huellas de examen (*.zip)|*.zip",
-            FileName = $"huellas-examen-{package.Info.Codigo}-{package.Info.Usuario}.zip" };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) { Status.Text = "Exportación cancelada."; return; }
-        await Task.Run(() => package.ExportResults(dialog.FileName));
-        Status.Text = "Huellas biométricas verificadas del examen exportadas. Entregue el ZIP al administrador para importarlas.";
     });
 
     private static string LocalDate(string value) => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss") : value;

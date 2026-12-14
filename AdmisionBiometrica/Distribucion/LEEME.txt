@@ -1,36 +1,13 @@
-ADMISION BIOMETRICA PARA WINDOWS
+﻿ADMISION BIOMETRICA PARA WINDOWS
 
 1. Extrae todo el ZIP en una carpeta de Windows.
 2. Instala Microsoft .NET Desktop Runtime 8 de 32 bits (x86).
 3. Instala el controlador Futronic que corresponda al lector del puesto.
 4. Abre AdmisionBiometrica.exe y conecta el lector.
+5. Inicia sesión con tu cuenta institucional de Admisión. El examen se opera
+   desde el módulo Examen dentro de la aplicación conectada.
 
-Si el ZIP incluye padron-examen.sqlite, conserva ese archivo junto al ejecutable.
-Al abrir la aplicación, ingresa con tu usuario y clave local para operar sin red.
-
-Para el acceso institucional, inicia sesión con tu cuenta de Admisión y usa
-una conexión al servidor de Admisión y a la API biométrica. El ZIP descargado
-desde el portal incluye la dirección del servidor. El ZIP base se conecta a
-http://127.0.0.1:8080.
-
-PREPARAR Y REPARTIR SIN RED
-
-El administrador puede preparar los datos sin conexion a partir de un padron
-local existente: extraiga el ZIP descargado que contiene padron-examen.sqlite,
-o abra ese ZIP directamente desde Ingresar sin red. Inicie con la cuenta local
-de administrador incluida en el padron. Abra Preparacion local, debajo de
-Examen, para cargar archivos, revisar postulantes y administrar cuentas:
-
-- Importe fotos desde una carpeta con archivos nombrados por DNI, por ejemplo
-  01234567.jpg.
-- Importe huellas desde la carpeta fingers: DNI.ext es mano derecha y DNIx.ext
-  es mano izquierda. Se admiten JPG, JPEG, PNG y BMP.
-- Cargue y confirme el Excel de pabellones y aulas; esa importacion se guarda
-  localmente en el padron.
-- En Lista de postulantes inscritos puede revisar, agregar o editar los datos
-  del padron. En Cuentas locales puede agregar administradores u operadores,
-  cambiar nombre, rol, estado y clave.
-- Use Exportar paquete ZIP para operadores y reparta el ZIP resultante.
-
-Las fotos y huellas deben corresponder a postulantes que ya esten en el padron.
-La aplicacion no crea un padron de inscritos nuevo a partir de esas carpetas.
+El ZIP descargado desde el portal incluye la dirección del servidor. El ZIP
+base se conecta a http://127.0.0.1:8080. Si se interrumpe temporalmente la red,
+las operaciones compatibles quedan pendientes para sincronizar al restablecer
+la conexión.

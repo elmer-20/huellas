@@ -1,29 +1,37 @@
 """API del día de examen: autenticación real, Excel, puerta y biometría."""
 import base64
+import binascii
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
+import os
 import re
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
+from PIL import Image, ImageOps
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import case, distinct, func, or_
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from .db import get_db
 from .config import settings
 from .exam_auth import create_session, exam_admin, exam_user, remote_json, exchange_session
 from .services.capture_storage import exam_capture_b64, save_exam_capture
 from .exam_models import AdmissionStatus, ExamAssignment, ExamAttempt, ExamAttendance
-from .models import Inquilino, Inscripcion, Persona, Proceso
+from .models import Huella, Inquilino, Inscripcion, Persona, Proceso
 from .security import _get_redis, get_tenant, validate_file
 from .services.exam_import import read_xlsx
 from .services import exam_day as service
+from .services import audit
 from .services.process_ids import local_process_id
 
 router = APIRouter(prefix="/v2/exam", tags=["Examen"])
@@ -82,6 +90,224 @@ def scoped_person(db, tid, pid, dni):
     if person is None or not service.eligible_persons(db, tid, pid).filter(Persona.id == person.id).first():
         raise HTTPException(409, "El DNI no está inscrito en este proceso.")
     return person
+
+
+def media_extension(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"BM"):
+        return "bmp"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def photo_bytes(value) -> bytes | None:
+    """Decodifica una foto institucional o descarga una URL permitida."""
+    if isinstance(value, dict):
+        for key in ("foto_b64", "imagen_b64", "base64", "foto", "foto_url",
+                    "ruta_foto_recortada", "url", "ruta"):
+            if key in value:
+                found = photo_bytes(value[key])
+                if found:
+                    return found
+        return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = value.strip()
+    if value.startswith("https://"):
+        encoded = fetch_photo(value)
+        if not encoded:
+            return None
+        try:
+            return base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            return None
+    if value.startswith("data:image/") and "," in value:
+        value = value.split(",", 1)[1]
+    try:
+        image = base64.b64decode("".join(value.split()), validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    if len(image) > 3 * 1024 * 1024:
+        return None
+    return image if media_extension(image) else None
+
+
+def find_photo_value(data):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            normalized = re.sub(r"[^a-z0-9]", "", key.lower())
+            photo_field = (normalized in {"foto", "fotoarchivo", "fotoimagen", "fotob64", "fotourl",
+                                           "fotografia", "imagenfoto", "imagendocumento", "rutafotorecortada"}
+                           or ("foto" in normalized and not normalized.endswith("id")))
+            if photo_field and isinstance(value, (str, dict)) and value:
+                return value
+        for value in data.values():
+            found = find_photo_value(value)
+            if found:
+                return found
+    elif isinstance(data, list):
+        for value in data:
+            found = find_photo_value(value)
+            if found:
+                return found
+    return None
+
+
+def export_image(data: bytes, image_format: str) -> bytes | None:
+    """Normaliza el formato de salida para que coincida con el nombre acordado."""
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            image = ImageOps.exif_transpose(source)
+            output = io.BytesIO()
+            if image_format == "JPEG":
+                if image.mode not in ("RGB", "L"):
+                    image = image.convert("RGB")
+                image.save(output, format="JPEG", quality=92, optimize=True)
+            else:
+                image.save(output, format="PNG", optimize=True)
+            return output.getvalue()
+    except (OSError, ValueError):
+        return None
+
+
+@router.get("/{pid}/media-export")
+def export_process_media(pid: int, request: Request, actor=Depends(exam_admin), db: Session = Depends(get_db)):
+    """Descarga sin cifrar las fotos y las imágenes biométricas disponibles del proceso."""
+    tenant_id = actor["tenant_id"]
+    public_pid = pid
+    pid = local_process_id(db, tenant_id, pid)
+    process = service.process(db, tenant_id, pid)
+    path = None
+    counts = {"postulantes": 0, "fotos_postulantes": 0, "fotos_postulantes_faltantes": 0,
+              "huellas_registradas": 0, "huellas_sin_imagen": 0,
+              "capturas_examen": 0, "capturas_examen_sin_imagen": 0}
+
+    try:
+        with NamedTemporaryFile(suffix=".zip", delete=False) as temporary:
+            path = temporary.name
+        with ZipFile(path, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
+            for folder in ("huella_inscripcion", "huella_examen", "fotos"):
+                archive.writestr(folder + "/", b"")
+            eligible = service.eligible_persons(db, tenant_id, pid).subquery()
+            candidates = (db.query(Persona, ExamAssignment)
+                          .outerjoin(ExamAssignment, (ExamAssignment.inquilino_id == tenant_id)
+                                     & (ExamAssignment.proceso_id == pid)
+                                     & (ExamAssignment.persona_id == Persona.id))
+                          .filter(Persona.inquilino_id == tenant_id, Persona.id.in_(eligible))
+                          .order_by(Persona.documento).all())
+            counts["postulantes"] = len(candidates)
+
+            def candidate_photo(row):
+                person, assignment = row
+                try:
+                    profile = admission_profile(process.codigo, person.documento, actor) or {}
+                    image = photo_bytes(profile.get("foto_url"))
+                    if image:
+                        return image
+                except Exception:
+                    pass
+                return photo_bytes(assignment.foto_b64) if assignment and assignment.foto_b64 else None
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                candidate_photos = list(pool.map(candidate_photo, candidates))
+            for (person, _), photo in zip(candidates, candidate_photos):
+                dni = person.documento
+                photo = export_image(photo, "JPEG") if photo else None
+                if photo and re.fullmatch(r"\d{8}", dni):
+                    safe_dni = dni
+                    name = f"fotos/{safe_dni}.jpg"
+                    archive.writestr(name, photo)
+                    counts["fotos_postulantes"] += 1
+                else:
+                    counts["fotos_postulantes_faltantes"] += 1
+
+            prints = (db.query(Huella, Persona.documento)
+                      .join(Persona, (Persona.id == Huella.persona_id)
+                            & (Persona.inquilino_id == Huella.inquilino_id))
+                      .filter(Huella.inquilino_id == tenant_id, Huella.proceso_id == pid)
+                      .order_by(Persona.documento, Huella.fecha_creacion.desc(), Huella.id.desc()).all())
+            latest_hands = set()
+            for fingerprint, dni in prints:
+                if fingerprint.mano not in ("derecha", "izquierda"):
+                    continue
+                hand_key = (fingerprint.persona_id, fingerprint.mano)
+                if hand_key in latest_hands:
+                    continue
+                latest_hands.add(hand_key)
+                counts["huellas_registradas"] += 1
+                try:
+                    encoded = service.image_b64(fingerprint)
+                    image = base64.b64decode(encoded, validate=True) if encoded else None
+                except (ValueError, binascii.Error, OSError):
+                    image = None
+                hand = fingerprint.mano
+                image_format = "JPEG" if hand == "derecha" else "PNG"
+                image = export_image(image, image_format) if image else None
+                if image and re.fullmatch(r"\d{8}", dni):
+                    safe_dni = dni
+                    name = (f"huella_inscripcion/{safe_dni}.jpg" if hand == "derecha"
+                            else f"huella_inscripcion/{safe_dni}x.png")
+                    archive.writestr(name, image)
+                else:
+                    counts["huellas_sin_imagen"] += 1
+
+            attempts = (db.query(ExamAttempt, Persona.documento)
+                        .outerjoin(Persona, (Persona.id == ExamAttempt.persona_id)
+                                   & (Persona.inquilino_id == ExamAttempt.inquilino_id))
+                        .filter(ExamAttempt.inquilino_id == tenant_id, ExamAttempt.proceso_id == pid,
+                                ExamAttempt.estado == "verificado", ExamAttempt.persona_id.isnot(None))
+                        .order_by(ExamAttempt.fecha.desc(), ExamAttempt.id.desc()).all())
+            exported_exam_people = set()
+            for attempt, dni in attempts:
+                if attempt.persona_id in exported_exam_people:
+                    continue
+                exported_exam_people.add(attempt.persona_id)
+                counts["capturas_examen"] += 1
+                try:
+                    encoded = exam_capture_b64(attempt)
+                    image = base64.b64decode(encoded, validate=True) if encoded else None
+                except (ValueError, binascii.Error, OSError):
+                    image = None
+                image = export_image(image, "PNG") if image else None
+                dni = dni or attempt.documento_declarado
+                if image and dni and re.fullmatch(r"\d{8}", dni):
+                    safe_dni = dni
+                    name = (f"huella_examen/{safe_dni}x.png" if attempt.mano == "izquierda"
+                            else f"huella_examen/{safe_dni}.png")
+                    archive.writestr(name, image)
+                else:
+                    counts["capturas_examen_sin_imagen"] += 1
+
+        audit.log_event(db, tenant_id=tenant_id, actor=actor["email"] or actor["name"],
+                        endpoint=f"/v2/exam/{public_pid}/media-export", accion="exportar_imagenes_proceso",
+                        alcance=str(public_pid), ip=request.client.host if request.client else None,
+                        agente_usuario=request.headers.get("user-agent"),
+                        request_id=getattr(request.state, "request_id", None), metadatos=counts)
+        db.commit()
+    except Exception:
+        if path:
+            Path(path).unlink(missing_ok=True)
+        raise
+
+    return FileResponse(path, media_type="application/zip", filename=f"fotos-huellas-proceso-{process.codigo}.zip",
+                        headers={"Cache-Control": "no-store"}, background=BackgroundTask(os.unlink, path))
+
+
+@router.get("/{pid}/media-export/dnis")
+def media_export_documents(pid: int, actor=Depends(exam_admin), db: Session = Depends(get_db)):
+    """Lista los DNI del proceso para que el escritorio descargue fotos con su clave RSA."""
+    tid = actor["tenant_id"]
+    pid = local_process_id(db, tid, pid)
+    service.process(db, tid, pid)
+    eligible = service.eligible_persons(db, tid, pid).subquery()
+    documents = (db.query(Persona.documento)
+                 .filter(Persona.inquilino_id == tid, Persona.id.in_(eligible))
+                 .order_by(Persona.documento).all())
+    return {"data": [row[0] for row in documents if re.fullmatch(r"\d{8}", row[0] or "")]}
 
 
 class AdmissionStatusBody(BaseModel):
@@ -224,9 +450,7 @@ def admission_profile(process_code, dni, actor):
     surnames = scalar_text(data.get("apellidos")) or " ".join(filter(None, (
         scalar_text(data.get("primer_apellido")), scalar_text(data.get("segundo_apellido")))))
     program = study_program(data)
-    photo = data.get("foto") or data.get("foto_url") or data.get("ruta_foto_recortada")
-    if isinstance(photo, dict):
-        photo = photo.get("ruta_foto_recortada") or photo.get("url")
+    photo = find_photo_value(data)
     return {"nombres": names, "apellidos": surnames, "programa": program,
             "modalidad": study_modality(data), "foto_url": photo}
 

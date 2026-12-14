@@ -127,10 +127,6 @@
                                      Content="Conflictos" Tag="&#xE7BA;" ToolTip="Conflictos" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
                             <Button x:Name="NavExam" Style="{StaticResource SidebarItem}"
                                     Content="Examen" Tag="&#xE787;" ToolTip="Examen" Click="NavButton_Click" Margin="0,0,0,4"/>
-                            <Button x:Name="NavPreparacionLocal" Style="{StaticResource SidebarItem}"
-                                    Content="Preparación local" Tag="&#xE8B7;" ToolTip="Lista de postulantes, archivos y cuentas locales" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
-                            <Button x:Name="NavRedLocal" Style="{StaticResource SidebarItem}"
-                                    Content="Red local" Tag="&#xE968;" ToolTip="Servidores locales y reportes entre laptops sin conexión" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
                             <Button x:Name="NavAdmin" Style="{StaticResource SidebarItem}"
                                     Content="Administración" Tag="&#xE115;" ToolTip="Administración" Click="NavButton_Click" Margin="0,0,0,4" Visibility="Collapsed"/>
                         </StackPanel></ScrollViewer>

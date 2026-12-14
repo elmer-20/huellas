@@ -121,11 +121,6 @@ public partial class LoginWindow : Window
         Close();
     }
 
-    private void BtnOperarExamen_Click(object sender, RoutedEventArgs e)
-    {
-        new Views.ExamOperatorWindow { Owner = this }.ShowDialog();
-    }
-
     private void BtnMinimize_Click(object sender, RoutedEventArgs e)
     {
         WindowState = WindowState.Minimized;

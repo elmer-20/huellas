@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -52,12 +53,13 @@ public partial class BackendService
         finally { _examSessionLock.Release(); }
     }
 
-    private async Task<byte[]> ExamRequestAsync(string path, HttpMethod method, HttpContent? content = null, CancellationToken cancellation = default)
+    private async Task<byte[]> ExamRequestAsync(string path, HttpMethod method, HttpContent? content = null,
+        CancellationToken cancellation = default, TimeSpan? timeoutDuration = null)
     {
         await EnsureExamSessionAsync();
         var bytes = content == null ? null : await content.ReadAsByteArrayAsync(cancellation);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        timeout.CancelAfter(timeoutDuration ?? TimeSpan.FromMinutes(5));
         for (int attempt = 0; attempt < 2; attempt++)
         {
             using var request = new HttpRequestMessage(method, $"{_baseUrl}/v2/exam/{path}");
@@ -118,4 +120,55 @@ public partial class BackendService
     }
 
     public Task<byte[]> ExamTemplateAsync() => ExamRequestAsync("template", HttpMethod.Get);
+
+    public async Task<(byte[] Bytes, int PhotosRecovered, string? PhotoError)> ExamMediaArchiveAsync(int processId)
+    {
+        var archiveBytes = await ExamRequestAsync($"{processId}/media-export", HttpMethod.Get,
+            timeoutDuration: TimeSpan.FromMinutes(30));
+        int photosRecovered = 0;
+        string? photoError = null;
+        if (!App.PhotoPublicKeyRegistered)
+        {
+            photoError = "El servicio de fotos no tiene registrada la clave pública RSA de esta sesión. Cierre sesión e inicie nuevamente.";
+        }
+        else
+        {
+            try
+            {
+                var index = await ExamGetAsync($"{processId}/media-export/dnis");
+                using var memory = new MemoryStream(archiveBytes.Length);
+                memory.Write(archiveBytes);
+                memory.Position = 0;
+                using (var archive = new ZipArchive(memory, ZipArchiveMode.Update))
+                {
+                    foreach (var item in index.GetProperty("data").EnumerateArray())
+                    {
+                        var dni = item.GetString();
+                        if (string.IsNullOrWhiteSpace(dni)) continue;
+                        try
+                        {
+                            var photo = await GetFotoAsync(dni, processId);
+                            if (photo is not { Length: > 3 } || photo[0] != 0xff || photo[1] != 0xd8 || photo[2] != 0xff)
+                                continue;
+                            archive.GetEntry($"fotos/{dni}.jpg")?.Delete();
+                            var entry = archive.CreateEntry($"fotos/{dni}.jpg", CompressionLevel.Optimal);
+                            await using var output = entry.Open();
+                            await output.WriteAsync(photo);
+                            photosRecovered++;
+                        }
+                        catch (Exception ex)
+                        {
+                            photoError ??= ex.Message;
+                        }
+                    }
+                }
+                archiveBytes = memory.ToArray();
+            }
+            catch (Exception ex)
+            {
+                photoError ??= ex.Message;
+            }
+        }
+        return (archiveBytes, photosRecovered, photoError);
+    }
 }

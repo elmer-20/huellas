@@ -716,7 +716,8 @@ public partial class BackendService : IDisposable
                 IdConvocatoria = item.TryGetProperty("id_convocatoria", out var proceso) && proceso.TryGetInt32(out var procesoId) ? procesoId : 0
             });
         }
-        return records;
+        // La pantalla de registro muestra la foto del proceso más reciente primero.
+        return records.OrderByDescending(record => record.Id).ToList();
     }
 
     public async Task<byte[]?> GetFotoAsync(string dni, int? idProceso = null)

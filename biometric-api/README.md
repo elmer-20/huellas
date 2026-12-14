@@ -6,7 +6,7 @@ API biométrica multi-tenant para identificación de huellas dactilares con Sour
 
 1. Inicie MySQL desde Laragon.
 2. Revise `DATABASE_URL` en `.env`. Se configuró MySQL local, puerto 3306,
-   usuario root sin contraseña y base `biometric`. Si usa otra contraseña,
+   usuario root sin contraseña y base `huellas_examen_local`. Si usa otra contraseña,
    codifique sus caracteres especiales para una URL. No cambie `SECRET_KEY`
    si conserva huellas cifradas anteriores.
 3. Desde PowerShell, en esta carpeta: `powershell -ExecutionPolicy Bypass -File .\Preparar-MySQL.ps1`.
@@ -19,16 +19,6 @@ API biométrica multi-tenant para identificación de huellas dactilares con Sour
 El cambio crea una base en MySQL; no copia registros desde PostgreSQL.
 La captura y comparación requieren además el lector y SourceAFIS.
 Las fechas se guardan en UTC y las plantillas cifradas usan LONGTEXT.
-
-### Paquete de examen sin conexión
-
-Antes de descargarlo, cada inscrito debe tener foto y al menos una huella del
-proceso con su imagen original disponible. La descarga se detiene e identifica
-al DNI y la huella faltantes si no se cumple; no entrega padrones incompletos.
-El ZIP incluye el instalador de escritorio, el padrón cifrado con los datos del
-proceso, inscritos, operadores, fotos, plantillas e imágenes originales en
-`imagenes-huellas/`. Las asistencias se exportan desde cada puesto y se importan
-al servidor cuando vuelva la conexión.
 
 ## Stack
 
@@ -69,7 +59,7 @@ Variables de entorno (archivo `.env`):
 
 | Variable | Descripción | Valor por defecto |
 |----------|-------------|-------------------|
-| `DATABASE_URL` | URL de conexión MySQL | `mysql+pymysql://root@127.0.0.1:3306/biometric?charset=utf8mb4` |
+| `DATABASE_URL` | URL de conexión MySQL | `mysql+pymysql://root@127.0.0.1:3306/huellas_examen_local?charset=utf8mb4` |
 | `REDIS_URL` | URL de conexión Redis | `redis://localhost:6379/0` |
 | `SECRET_KEY` | Clave secreta de la aplicación | `cambia-esto-en-produccion` |
 | `JARS_DIR` | Ruta a los JARs de SourceAFIS | `../backend/jars` |
@@ -85,7 +75,7 @@ Variables de entorno (archivo `.env`):
 
 ```bash
 # Crear la base de datos en MySQL
-mysql -u root -e "CREATE DATABASE biometric CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -e "CREATE DATABASE huellas_examen_local CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 
 # Ejecutar migración inicial (crea las 7 tablas)
 alembic upgrade head

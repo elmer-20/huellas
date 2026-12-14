@@ -2,9 +2,6 @@
 import io
 import asyncio
 import json
-import os
-import sqlite3
-from contextlib import closing
 import unittest
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -24,10 +21,8 @@ from app.exam_api import preview, commit_distribution, CommitImport, template, d
 from app.exam_api import get_attendee_capture, list_attendee_captures, manual_attendance, ManualAttendanceBody
 from app.exam_api import PendingManualAttendanceBody, attendance_captures, attendance_counts, sync_manual_attendance
 from app.exam_auth import create_session, exam_admin, exam_user, exchange_session, remote_json
-from app.exam_transfer import OperatorBody, export_offline_bundle, export_roster, import_results, save_operator
 from app.biometric_lookup import LookupBody, lookup, lookup_tenant
 from app.exam_transfer_models import ExamLocalPhoto
-from app.services import exam_packages
 from app.services.exam_import import read_xlsx
 from app.services import exam_day as service
 from app.config import settings
@@ -533,122 +528,6 @@ class ExamTests(unittest.TestCase):
         self.assertEqual(result["programa"], "Derecho")
         self.assertEqual(result["foto_b64"], "stored-photo")
         self.assertEqual(self.db.get(AdmissionStatus, (self.tenant.id, self.p.id, dni)).programa, "Derecho")
-
-    def test_offline_bundle_includes_one_roster_for_active_operators(self):
-        from cryptography.exceptions import InvalidTag
-
-        accounts = {f"operador{i:02}": f"clave-local-operador{i:02}" for i in range(1, 51)}
-        for user, password in accounts.items():
-            save_operator(self.p.id, user, OperatorBody(nombre=user, password=password), self.actor, self.db)
-        save_operator(self.p.id, "inactivo", OperatorBody(nombre="Inactivo", password="clave-local-inactiva",
-                      activo=False), self.actor, self.db)
-        with patch("app.exam_transfer.admission_profile", return_value=None):
-            exported = export_offline_bundle(self.p.id, self.actor, self.db)
-        try:
-            with ZipFile(exported.path) as bundle:
-                self.assertIn("AdmisionBiometrica.exe", bundle.namelist())
-                with TemporaryDirectory() as directory:
-                    path = bundle.extract("padron-examen.sqlite", directory)
-                    with closing(sqlite3.connect(path)) as roster:
-                        rows = roster.execute("SELECT usuario, sal, acceso FROM operadores").fetchall()
-                        metadata = roster.execute("SELECT datos FROM metadatos WHERE nombre = 'proceso'").fetchone()[0]
-                        self.assertEqual(roster.execute("PRAGMA integrity_check").fetchone(), ("ok",))
-                    self.assertEqual({user for user, _, _ in rows}, set(accounts))
-                    ids, keys = set(), set()
-                    for user, salt, envelope in rows:
-                        prefix = f"operadores/{user}"
-                        if user == "operador01":
-                            with self.assertRaises(InvalidTag):
-                                exam_packages.decrypt_entry(prefix, exam_packages.password_key("incorrecta", salt), envelope)
-                        access = json.loads(exam_packages.decrypt_entry(
-                            prefix, exam_packages.password_key(accounts[user], salt), envelope))
-                        self.assertEqual(access["usuario"], user)
-                        ids.add(access["paquete_id"])
-                        keys.add(access["clave_padron"])
-                    self.assertEqual(len(ids), 50)
-                    self.assertEqual(len(keys), 1)
-                    manifest = json.loads(exam_packages.decrypt_entry("proceso", bytes.fromhex(keys.pop()), metadata))
-                    self.assertEqual(manifest["version"], 3)
-                    self.assertGreater(manifest["inscritos"], 0)
-        finally:
-            os.unlink(exported.path)
-
-    def test_usb_roster_and_result_transfer(self):
-        import base64
-        from cryptography.exceptions import InvalidTag
-
-        dni = self.person.documento
-        excluded = Persona(inquilino_id=self.tenant.id, documento="99999999", nombres="Pendiente", apellidos="")
-        self.db.add(excluded)
-        self.db.flush()
-        self.db.add(Inscripcion(inquilino_id=self.tenant.id, persona_id=excluded.id, proceso_id=self.p.id))
-        self.db.commit()
-        fingerprint = self.fingerprint()
-        password = "clave-local-de-prueba"
-        save_operator(self.p.id, "operador", OperatorBody(nombre="Operador", password=password), self.actor, self.db)
-        with patch("app.exam_transfer.admission_profile", return_value={"foto_url": "foto"}), patch(
-                "app.exam_transfer.fetch_photo", return_value="Zm90bw=="):
-            exported = export_roster(self.p.id, "operador", password, self.actor, self.db)
-        try:
-            with ZipFile(exported.path) as archive:
-                self.assertEqual(set(archive.namelist()), {"salt", "manifest.json", "candidatos.json", f"candidatos/{dni}.json"})
-                salt = archive.read("salt")
-                with self.assertRaises(InvalidTag):
-                    exam_packages.read_entry(archive, "manifest.json", exam_packages.password_key("incorrecta", salt))
-                roster_key = exam_packages.password_key(password, salt)
-                manifest = json.loads(exam_packages.read_entry(archive, "manifest.json", roster_key))
-                candidate = json.loads(exam_packages.read_entry(archive, f"candidatos/{dni}.json", roster_key))
-                self.assertEqual(candidate["foto_b64"], "Zm90bw==")
-                self.assertEqual(candidate["huellas"][0]["id"], fingerprint.id)
-        finally:
-            os.unlink(exported.path)
-
-        result_key = base64.b64decode(manifest["clave_resultados"])
-        results = io.BytesIO()
-        capture = b"\x89PNG\r\n\x1a\nexample"
-        with ZipFile(results, "w") as archive:
-            archive.writestr("paquete", manifest["paquete_id"])
-            entries = []
-            for channel, document in (("puerta", dni), ("biometrica", dni), ("biometrica", dni),
-                                      ("puerta", excluded.documento)):
-                rid = str(uuid4())
-                content = {"id": rid, "dni": document, "fecha": datetime.now(timezone.utc).isoformat(),
-                           "canal": channel, "mano": "derecha", "dedo": "indice",
-                           "captura_b64": base64.b64encode(capture).decode() if channel == "biometrica" else None}
-                entry = f"asistencias/{rid}.json"
-                entries.append(entry)
-                exam_packages.write_entry(archive, entry, result_key, json.dumps(content).encode())
-            exam_packages.write_entry(archive, "resultados.json", result_key, json.dumps(entries).encode())
-
-        def upload(operator="operador"):
-            return import_results(self.p.id, UploadFile(file=io.BytesIO(results.getvalue())), self.actor, self.db,
-                                  operador=operator)
-
-        with self.assertRaises(HTTPException) as error:
-            upload("otro-operador")
-        self.assertEqual(error.exception.status_code, 422)
-        self.assertEqual(error.exception.detail, "El ZIP no pertenece al operador seleccionado.")
-        self.assertEqual(self.db.query(ExamAttendance).count(), 0)
-
-        with patch.object(service, "extract_template", return_value="probe"), patch.object(
-                service, "score_exam_templates", side_effect=lambda probe, prints: {h.id: 100 for h in prints}):
-            self.assertEqual(upload(), {"importadas": 2, "huellas_nuevas": 2, "procesadas": 4, "rechazadas": 1})
-            self.assertEqual(upload(), {"importadas": 0, "huellas_nuevas": 0, "procesadas": 4, "rechazadas": 1})
-        self.assertEqual(self.db.query(ExamAttendance).count(), 2)
-        saved = list_attendee_captures(dni, self.actor, self.db)["data"]
-        self.assertEqual(len(saved), 2)
-        for row in saved:
-            result = get_attendee_capture(dni, row["control_id"], self.actor, self.db)
-            self.assertEqual(result["captura_b64"], base64.b64encode(capture).decode())
-
-    def test_usb_roster_requires_active_account_from_the_selected_process(self):
-        password = "clave-local-de-prueba"
-        save_operator(self.p.id, "operador", OperatorBody(nombre="Operador", password=password,
-                                                         activo=False), self.actor, self.db)
-        for pid in (self.p.id, self.old.id):
-            with self.assertRaises(HTTPException) as error:
-                export_roster(pid, "operador", password, self.actor, self.db)
-            self.assertEqual(error.exception.status_code, 401)
 
     def test_operator_can_check_dni_but_cannot_update_admission_roster(self):
         dni = self.person.documento

@@ -22,6 +22,14 @@ if (netstat.exe -ano -p tcp | Select-String '^\s*TCP\s+\S+:8080\s+\S+\s+LISTENIN
 if (-not (Test-Path -LiteralPath $pythonPath)) {
     throw 'Ejecute primero Preparar-MySQL.ps1.'
 }
+$bundledJdk = Get-ChildItem (Join-Path $PSScriptRoot '.tools') -Directory -Filter 'jdk-17*' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($bundledJdk) {
+    $env:JAVA_HOME = $bundledJdk.FullName
+    $env:Path = (Join-Path $bundledJdk.FullName 'bin') + ';' + $env:Path
+} else {
+    $java = Get-Command java.exe -ErrorAction Stop
+    $env:JAVA_HOME = Split-Path (Split-Path $java.Source)
+}
 & (Join-Path $PSScriptRoot 'Iniciar-MySQL.ps1')
 & (Join-Path $PSScriptRoot 'Iniciar-Redis.ps1')
 & $pythonPath setup_mysql.py

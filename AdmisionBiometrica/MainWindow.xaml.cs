@@ -46,14 +46,6 @@ public partial class MainWindow : Window
         var previous = ActiveProcess.Current;
         try
         {
-            if (App.OfflineExamMode)
-            {
-                var offline = ActiveProcess.Required;
-                GlobalProcess.ItemsSource = new[] { offline };
-                GlobalProcess.SelectedItem = offline;
-                GlobalProcessStatus.Text = "Paquete de examen local · sin conexión";
-                return;
-            }
             var items = await ActiveProcess.LoadAsync(_backend);
             GlobalProcess.ItemsSource = items;
             GlobalProcess.SelectedItem = items.FirstOrDefault(p => p.Id == previous?.Id) ?? items.FirstOrDefault();
@@ -63,7 +55,7 @@ public partial class MainWindow : Window
         finally
         {
             _loadingProcesses = false;
-            GlobalProcess.IsEnabled = RefreshGlobalProcess.IsEnabled = !App.OfflineExamMode;
+            GlobalProcess.IsEnabled = RefreshGlobalProcess.IsEnabled = true;
         }
         ApplyGlobalProcess();
     }
@@ -79,8 +71,7 @@ public partial class MainWindow : Window
     {
         var selected = GlobalProcess.SelectedItem as ActiveProcess;
         if (ActiveProcess.Current == selected && WorkspaceTabs.Items.Count > 0) return;
-        string destination = App.OfflineExamMode ? "exam"
-            : (WorkspaceTabs.SelectedItem as TabItem)?.Tag as string ?? "dashboard";
+        string destination = (WorkspaceTabs.SelectedItem as TabItem)?.Tag as string ?? "dashboard";
         ActiveProcess.Current = selected;
         // Recreate each workspace so captures and pending imports cannot cross processes.
         WorkspaceTabs.Items.Clear();
@@ -119,19 +110,7 @@ public partial class MainWindow : Window
         }
 
         // Admin: Procesos, Importar, Observadas, Logs, Archivos, Conflictos y Admin solo para id_rol 1
-        if (App.OfflineExamMode)
-        {
-            foreach (var item in new[] { NavDashboard, NavRegistro, NavEnroll, NavIdentify, NavVerify,
-                         NavCompare, NavImport, NavPostulantes, NavProcesos, NavObservadas, NavAuditoria,
-                         NavArchivos, NavConflictos, NavAdmin })
-                item.Visibility = Visibility.Collapsed;
-            NavExam.Visibility = Visibility.Visible;
-            NavPreparacionLocal.Visibility = App.UserRol == 1 ? Visibility.Visible : Visibility.Collapsed;
-            NavRedLocal.Visibility = Visibility.Visible;
-            GlobalProcess.IsEnabled = false;
-            RefreshGlobalProcess.Visibility = Visibility.Collapsed;
-        }
-        else if (App.UserRol == 1)
+        if (App.UserRol == 1)
         {
             NavAdmin.Visibility = Visibility.Visible;
             NavProcesos.Visibility = Visibility.Visible;
@@ -213,8 +192,6 @@ public partial class MainWindow : Window
             NavConflictos.Style = (Style)FindResource("SidebarItem");
             NavAdmin.Style = (Style)FindResource("SidebarItem");
             NavExam.Style = (Style)FindResource("SidebarItem");
-            NavPreparacionLocal.Style = (Style)FindResource("SidebarItem");
-            NavRedLocal.Style = (Style)FindResource("SidebarItem");
 
             btn.Style = (Style)FindResource("SidebarItemActive");
             _activeNav = btn;
@@ -226,18 +203,6 @@ public partial class MainWindow : Window
 
     private void NavigateTo(string view)
     {
-        if (App.OfflineExamMode && view is not ("exam" or "preparacionlocal" or "redlocal"))
-        {
-            GlobalProcessStatus.Text = "El paquete sin conexión está habilitado para el panel Examen.";
-            return;
-        }
-        if (!App.OfflineExamMode && view == "redlocal") return;
-        if (view == "preparacionlocal" && (!App.OfflineExamMode || App.UserRol != 1))
-        {
-            MessageBox.Show("La preparación local está disponible solo para el administrador del paquete sin red.",
-                "Acceso denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
         if (ActiveProcess.Current == null && view is not ("procesos" or "admin"))
         {
             GlobalProcessStatus.Text = "Seleccione un proceso para comenzar.";
@@ -286,8 +251,6 @@ public partial class MainWindow : Window
         "conflictos" => _conflictosView ??= new Views.ConflictosView(_backend),
         "admin" => _adminView ??= new Views.AdminConfigView(_backend),
         "exam" => _examView ??= new Views.ExamDayView(_scanner, _backend),
-        "preparacionlocal" => new Views.OfflinePreparationView(),
-        "redlocal" => new Views.LocalLanView(),
         _ => _dashboardView ??= new Views.DashboardView(_backend),
     };
 
@@ -308,8 +271,6 @@ public partial class MainWindow : Window
         "conflictos" => "Conflictos",
         "admin" => "Admin",
         "exam" => "Examen",
-        "preparacionlocal" => "Preparación local",
-        "redlocal" => "Red local",
         _ => view
     };
 
@@ -349,7 +310,6 @@ public partial class MainWindow : Window
         if (tab.Content is IDisposable disposable)
         {
             disposable.Dispose();
-            if (disposable is Views.LocalLanView localLan) App.UnregisterLocalLanService(localLan);
         }
         WorkspaceTabs.Items.Remove(tab);
         _openTabs.Remove(view);

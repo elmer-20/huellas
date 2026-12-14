@@ -141,7 +141,8 @@
     <StackPanel Margin="16">
      <WrapPanel>
       <Button Content="Consultar registros del proceso" Click="LoadRecords" HorizontalAlignment="Left" Style="{StaticResource BtnSecondary}"/>
-      <Button x:Name="ExportOfflineResultsButton" Content="Exportar huellas del examen" Click="ExportOfflineResults" HorizontalAlignment="Left" Style="{StaticResource BtnPrimary}" Margin="8,0,0,0" Visibility="Collapsed"/>
+      <Button x:Name="ExportProcessMediaButton" Content="Descargar fotos y huellas (ZIP sin cifrar)"
+              Click="ExportProcessMedia" HorizontalAlignment="Left" Style="{StaticResource BtnPrimary}" Margin="8,0,0,0" Visibility="Collapsed"/>
      </WrapPanel>
      <TextBlock Text="Asistencias · últimos 500 registros" FontWeight="SemiBold" Margin="0,16,0,8" Foreground="{DynamicResource TextPrimary}"/>
      <DataGrid x:Name="AttendanceRows" IsReadOnly="True" AutoGenerateColumns="True" MaxHeight="260"/>

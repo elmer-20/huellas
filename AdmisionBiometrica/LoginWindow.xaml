@@ -110,9 +110,6 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Content="Control biométrico" Click="BtnOperarExamen_Click"
-                                Style="{StaticResource BtnSecondary}" Margin="0,8,0,0" Padding="10,6" Foreground="#183B60"/>
-
                         <!-- Error -->
                         <Border x:Name="ErrorPanel" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,14,0,0">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

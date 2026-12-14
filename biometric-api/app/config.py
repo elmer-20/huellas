@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # Base de datos
-    DATABASE_URL: str = "mysql+pymysql://root@127.0.0.1:3306/biometric?charset=utf8mb4"
+    DATABASE_URL: str = "mysql+pymysql://root@127.0.0.1:3306/huellas_examen_local?charset=utf8mb4"
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

@@ -5,7 +5,6 @@ namespace AdmisionBiometrica;
 
 public partial class App : Application
 {
-    private static readonly System.Collections.Generic.List<IDisposable> LocalLanServices = new();
     public static string AuthToken { get; set; } = "";
     private static string _examToken = "";
     private static DateTimeOffset _examTokenExpires;
@@ -25,27 +24,7 @@ public partial class App : Application
     public static int UserRol { get; set; } = 0;
     public static bool PhotoPublicKeyRegistered { get; set; }
         public static Services.SqliteService Sqlite { get; private set; } = null!;
-    internal static Services.ExamTransferPackage? OfflineExamPackage { get; set; }
-    internal static bool OfflineExamMode => OfflineExamPackage is not null;
-    internal static void RegisterLocalLanService(IDisposable service) => LocalLanServices.Add(service);
-    internal static void UnregisterLocalLanService(IDisposable service) => LocalLanServices.Remove(service);
     public static System.IServiceProvider Services { get; private set; } = null!;
-
-    internal static void BeginOfflineExam(Services.ExamTransferPackage package)
-    {
-        OfflineExamPackage = package;
-        AuthToken = "";
-        ExamToken = "";
-        UserName = package.Info.Operador;
-        UserEmail = package.Info.Usuario;
-        UserRol = package.Info.Rol == "administrador" ? 1 : 2;
-        ActiveProcess.Current = new ActiveProcess(package.Info.ProcesoId, package.Info.Codigo, package.Info.Proceso);
-        var collection = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        collection.AddSingleton<Services.SqliteService>(_ => new Services.SqliteService());
-        collection.AddSingleton<Contracts.IBiometricApi, Services.BiometricApiAdapter>();
-        Services = collection.BuildServiceProvider();
-        Sqlite = Services.GetRequiredService<Services.SqliteService>();
-    }
 
     private static void StartupLog(string msg)
     {
@@ -63,14 +42,6 @@ public partial class App : Application
         DispatcherUnhandledException += (s,ev) => { StartupLog("unhandled: " + ev.Exception.Message); MessageBox.Show($"Error no controlado: {ev.Exception.Message}\n{ev.Exception.StackTrace}", "Error", MessageBoxButton.OK, MessageBoxImage.Error); ev.Handled = true; };
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         base.OnStartup(e);
-
-        if (System.IO.File.Exists(Views.ExamOperatorWindow.BundledRoster))
-        {
-            MainWindow = new Views.ExamOperatorWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen };
-            ShutdownMode = ShutdownMode.OnMainWindowClose;
-            MainWindow.Show();
-            return;
-        }
 
         // Login primero: no espera a SQLite (antes el login tardaba ~70s por la migración)
         StartupLog("login show");
@@ -108,9 +79,6 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        foreach (var service in LocalLanServices) service.Dispose();
-        LocalLanServices.Clear();
-        OfflineExamPackage?.Dispose();
         Sqlite?.Dispose();
         base.OnExit(e);
     }

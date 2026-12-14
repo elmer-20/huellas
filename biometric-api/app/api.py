@@ -1181,7 +1181,7 @@ def get_persona(
     huellas = (
         db.query(Huella)
         .filter(Huella.persona_id == p.id, Huella.inquilino_id == tenant.id)
-        .order_by(Huella.id)
+        .order_by(Huella.fecha_creacion.desc(), Huella.id.desc())
         .all()
     )
     return PersonaDetalle(

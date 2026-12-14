@@ -79,7 +79,7 @@ def get_tenant(
 
 
 def desktop_route_allowed(method: str, path: str, role: int) -> bool:
-    if path.startswith(("/v2/exam/", "/v2/exam-transfer/")):
+    if path.startswith("/v2/exam/"):
         return role in (1, 2)
     if method == "GET" and path == "/v2/tenant/config":
         return role in (1, 2)

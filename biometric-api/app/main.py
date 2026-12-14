@@ -14,7 +14,6 @@ from sqlalchemy.engine import make_url
 
 from .api import router
 from .exam_api import router as exam_router
-from .exam_transfer import admin_router as exam_transfer_router
 from .biometric_lookup import router as biometric_lookup_router
 from .portal import router as portal_router
 from .config import settings
@@ -112,7 +111,6 @@ async def database_exception_handler(request: Request, exc: OperationalError):
 
 app.include_router(router, tags=["Biometría"])
 app.include_router(exam_router)
-app.include_router(exam_transfer_router)
 app.include_router(biometric_lookup_router)
 app.include_router(portal_router)
 
