@@ -39,6 +39,7 @@ public partial class BackendService : IDisposable
     // API de fotos institucional
     private static readonly HttpClient _httpFotos = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
     private static readonly string FOTOS_URL = ResolveFotosApiUrl();
+    private static readonly object _photoPrivateKeySync = new();
     private RSA? _photoPrivateKey;
     private string? _photoKeyAccount;
 
@@ -750,7 +751,9 @@ public partial class BackendService : IDisposable
         var nonce = Convert.FromBase64String(root.GetProperty("nonce").GetString() ?? "");
         var encryptedImage = Convert.FromBase64String(root.GetProperty("ciphertext").GetString() ?? "");
         var privateKey = GetPhotoPrivateKey();
-        var aesKey = privateKey.Decrypt(encryptedKey, RSAEncryptionPadding.OaepSHA256);
+        byte[] aesKey;
+        lock (_photoPrivateKeySync)
+            aesKey = privateKey.Decrypt(encryptedKey, RSAEncryptionPadding.OaepSHA256);
         try
         {
             if (aesKey.Length != 32 || nonce.Length != 12 || encryptedImage.Length < 16)
