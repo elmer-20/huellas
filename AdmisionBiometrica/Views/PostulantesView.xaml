@@ -34,6 +34,7 @@
                                 ToolTip="Consulta cada DNI en Admisión y guarda estado, programa, modalidad, área y sexo para uso local"/>
                         <Button x:Name="BtnActualizarDatos" Style="{StaticResource BtnSecondary}" Content="Actualizar datos" Click="BtnActualizarDatos_Click" Margin="0,0,8,0" Padding="12,5" ToolTip="Trae nombres desde inscripciones"/>
                         <Button x:Name="BtnSubir" Style="{StaticResource BtnSecondary}" Content="⬆ Subir pendientes" Click="BtnSubir_Click" Margin="0,0,8,0" Padding="12,5" ToolTip="Sube huellas locales al backend"/>
+                        <Button x:Name="BtnDownloadPrints" Style="{StaticResource BtnSecondary}" Content="Descargar huellas" Click="BtnDownloadPrints_Click" Margin="0,0,8,0" Padding="12,5" ToolTip="Guarda las últimas huellas de inscripción del proceso en una carpeta"/>
                         <Button x:Name="BtnSync" Style="{StaticResource BtnPrimary}" Content="🔄 Sincronizar" Click="BtnSync_Click" Margin="0,0,8,0" Padding="12,5"/>
                         <Button x:Name="BtnRefresh" Style="{StaticResource BtnSecondary}" Content="↻ Actualizar" Click="BtnRefresh_Click"/>
                     </StackPanel>

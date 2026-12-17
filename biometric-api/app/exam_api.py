@@ -34,6 +34,7 @@ from .services.exam_import import read_xlsx
 from .services import exam_day as service
 from .services import audit
 from .services.process_ids import local_process_id
+from .services.stages import capture_type
 
 router = APIRouter(prefix="/v2/exam", tags=["Examen"])
 
@@ -244,6 +245,53 @@ def download_media_export_job(job_id: str, actor=Depends(exam_admin)):
     return FileResponse(job["path"], media_type="application/zip", filename=job["filename"],
                         headers={"Cache-Control": "no-store"},
                         background=BackgroundTask(_cleanup_media_export_job, job_id, job["path"]))
+
+
+@router.get("/{pid}/enrollment-fingerprints")
+def export_enrollment_fingerprints(
+    pid: int, request: Request, offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200),
+    actor=Depends(exam_admin), db: Session = Depends(get_db),
+):
+    """Entrega imágenes originales de las últimas huellas de inscripción por mano, paginadas."""
+    tenant_id = actor["tenant_id"]
+    public_pid = pid
+    pid = local_process_id(db, tenant_id, pid)
+    service.process(db, tenant_id, pid)
+    eligible = service.eligible_persons(db, tenant_id, pid).subquery()
+    people_query = (db.query(Persona.id, Persona.documento)
+                    .filter(Persona.inquilino_id == tenant_id, Persona.id.in_(eligible)))
+    total = people_query.count()
+    people = people_query.order_by(Persona.documento, Persona.id).offset(offset).limit(limit).all()
+    person_ids = [person_id for person_id, _ in people]
+    images: dict[int, dict[str, str]] = {person_id: {} for person_id in person_ids}
+    selected_hands: dict[int, set[str]] = {person_id: set() for person_id in person_ids}
+    if person_ids:
+        prints = (db.query(Huella)
+                  .filter(Huella.inquilino_id == tenant_id, Huella.proceso_id == pid,
+                          Huella.persona_id.in_(person_ids), Huella.mano.in_(service.HANDS))
+                  .options(load_only(Huella.id, Huella.persona_id, Huella.mano, Huella.etapa,
+                                     Huella.fecha_creacion, Huella.imagen_b64, Huella.imagen_path))
+                  .order_by(Huella.persona_id, Huella.mano, Huella.fecha_creacion.desc(), Huella.id.desc())
+                  .all())
+        for fingerprint in prints:
+            hand = fingerprint.mano
+            if hand in selected_hands[fingerprint.persona_id] or capture_type(fingerprint.etapa) != "inscripcion":
+                continue
+            selected_hands[fingerprint.persona_id].add(hand)
+            encoded = service.image_b64(fingerprint)
+            if encoded:
+                images[fingerprint.persona_id][hand] = encoded
+
+    data = [{"dni": dni, **images[person_id]} for person_id, dni in people if images[person_id]]
+    audit.log_event(db, tenant_id=tenant_id, actor=actor_name(actor),
+                    endpoint=f"/v2/exam/{public_pid}/enrollment-fingerprints",
+                    accion="exportar_huellas_inscripcion", alcance=str(public_pid),
+                    ip=request.client.host if request.client else None,
+                    agente_usuario=request.headers.get("user-agent"),
+                    request_id=getattr(request.state, "request_id", None),
+                    metadatos={"offset": offset, "limit": limit, "postulantes": len(data)})
+    db.commit()
+    return {"offset": offset, "limit": limit, "total": total, "data": data}
 
 
 @router.get("/{pid}/media-export")

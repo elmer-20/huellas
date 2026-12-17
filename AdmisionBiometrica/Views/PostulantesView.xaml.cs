@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,6 +16,8 @@ public partial class PostulantesView : UserControl
     private int _page = 0;
     private const int PageSize = 50;
     private bool _consultandoInscritos;
+    private sealed record HuellasDownloadCheckpoint(string Destination, int ProcessId, int NextOffset,
+        int Total, int Saved, int WithPrints, int Errors);
 
     public PostulantesView(BackendService backend)
     {
@@ -26,6 +29,7 @@ public partial class PostulantesView : UserControl
             BtnActualizarDatos.Visibility = Visibility.Collapsed;
             BtnSubir.Visibility = Visibility.Collapsed;
             BtnSync.Visibility = Visibility.Collapsed;
+            BtnDownloadPrints.Visibility = Visibility.Collapsed;
             ColAcciones.Visibility = Visibility.Collapsed;
         }
         Loaded += async (_, _) =>
@@ -53,6 +57,176 @@ public partial class PostulantesView : UserControl
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e)
     {
         await LoadDataAsync();
+    }
+
+    private async void BtnDownloadPrints_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.UserRol != 1 || BtnDownloadPrints.IsEnabled == false) return;
+        var process = ActiveProcess.Required;
+        if (process.Id != _procesoId)
+        {
+            MessageBox.Show("Seleccione un proceso activo antes de descargar las huellas.", "Descargar huellas",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Seleccione dónde crear la carpeta huellas_" + process.Code };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+
+        var folderName = "huellas_" + string.Concat(process.Code.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_'));
+        var destination = System.IO.Path.Combine(dialog.FolderName, folderName);
+        if (System.IO.Directory.Exists(destination) &&
+            MessageBox.Show($"La carpeta ya existe. Se sobrescribirán los archivos con el mismo DNI y las demás imágenes se conservarán.\n\n{destination}",
+                "Descargar huellas", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        BtnDownloadPrints.IsEnabled = false;
+        var originalContent = BtnDownloadPrints.Content;
+        int saved = 0, failures = 0, withPrints = 0, total = 0, offset = 0;
+        var stateDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AdmisionBiometrica", "descargas-huellas");
+        var pathHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(destination).ToUpperInvariant())));
+        var statePath = System.IO.Path.Combine(stateDirectory, $"{process.Id}-{pathHash}.json");
+        try
+        {
+            System.IO.Directory.CreateDirectory(destination);
+            if (System.IO.File.Exists(statePath))
+            {
+                try
+                {
+                    var checkpoint = JsonSerializer.Deserialize<HuellasDownloadCheckpoint>(
+                        await System.IO.File.ReadAllTextAsync(statePath));
+                    if (checkpoint is not null && checkpoint.Destination == destination &&
+                        checkpoint.ProcessId == process.Id && checkpoint.NextOffset > 0 &&
+                        MessageBox.Show($"Se encontró una descarga interrumpida en {checkpoint.NextOffset:N0} postulantes. ¿Desea reanudarla?",
+                            "Reanudar descarga", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    {
+                        offset = checkpoint.NextOffset;
+                        total = checkpoint.Total;
+                        saved = checkpoint.Saved;
+                        withPrints = checkpoint.WithPrints;
+                        failures = checkpoint.Errors;
+                    }
+                    else
+                        System.IO.File.Delete(statePath);
+                }
+                catch { System.IO.File.Delete(statePath); }
+            }
+
+            const int pageSize = 100;
+            while (true)
+            {
+                if (total > 0 && offset >= total) break;
+                JsonElement page = default;
+                Exception? lastPageError = null;
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    try
+                    {
+                        page = await _backend.ExamGetAsync(
+                            $"{process.Id}/enrollment-fingerprints?offset={offset}&limit={pageSize}");
+                        lastPageError = null;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastPageError = ex;
+                        if (attempt < 5)
+                        {
+                            BtnDownloadPrints.Content = $"Reintentando lote {offset / pageSize + 1}/6";
+                            await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 2 << attempt)));
+                        }
+                    }
+                }
+                if (lastPageError is not null) throw new IOException("No se pudo descargar un lote después de 6 intentos.", lastPageError);
+
+                int pageTotal = page.GetProperty("total").GetInt32();
+                if (offset > 0 && total != 0 && pageTotal != total)
+                {
+                    offset = saved = withPrints = failures = 0;
+                    total = pageTotal;
+                    page = await _backend.ExamGetAsync(
+                        $"{process.Id}/enrollment-fingerprints?offset=0&limit={pageSize}");
+                }
+                total = page.GetProperty("total").GetInt32();
+                var items = page.GetProperty("data");
+                int pageSaved = 0, pageWithPrints = 0, pageErrors = 0;
+                foreach (var item in items.EnumerateArray())
+                {
+                    var dni = item.GetProperty("dni").GetString() ?? "";
+                    if (dni.Length != 8 || !dni.All(char.IsAsciiDigit)) { pageErrors++; continue; }
+                    bool hasImage = false;
+                    foreach (var (field, suffix) in new[] { ("derecha", ""), ("izquierda", "x") })
+                    {
+                        if (!item.TryGetProperty(field, out var encoded) || encoded.ValueKind != JsonValueKind.String)
+                            continue;
+                        var bytes = Convert.FromBase64String(encoded.GetString()!);
+                        if (bytes.Length == 0) continue;
+                        var file = System.IO.Path.Combine(destination, dni + suffix + ".png");
+                        Exception? writeError = null;
+                        for (int attempt = 0; attempt < 3; attempt++)
+                        {
+                            try
+                            {
+                                await System.IO.File.WriteAllBytesAsync(file, bytes);
+                                pageSaved++;
+                                hasImage = true;
+                                writeError = null;
+                                break;
+                            }
+                            catch (Exception ex)
+                            {
+                                writeError = ex;
+                                if (attempt < 2) await Task.Delay(TimeSpan.FromSeconds(attempt + 1));
+                            }
+                        }
+                        if (writeError is not null) pageErrors++;
+                    }
+                    if (hasImage) pageWithPrints++;
+                }
+
+                if (pageErrors > 0)
+                    throw new IOException($"No se pudieron guardar {pageErrors} archivos del lote {offset / pageSize + 1}. Se puede reanudar la descarga.");
+                saved += pageSaved;
+                withPrints += pageWithPrints;
+                failures += pageErrors;
+                offset += pageSize;
+                System.IO.Directory.CreateDirectory(stateDirectory);
+                var nextCheckpoint = new HuellasDownloadCheckpoint(destination, process.Id, offset, total, saved, withPrints, failures);
+                var checkpointTemp = statePath + ".tmp";
+                await System.IO.File.WriteAllTextAsync(checkpointTemp, JsonSerializer.Serialize(nextCheckpoint));
+                System.IO.File.Move(checkpointTemp, statePath, overwrite: true);
+
+                int processed = Math.Min(offset, total);
+                BtnDownloadPrints.Content = $"Descargando {processed:N0}/{total:N0}";
+                TxtCount.Text = $"Descargando huellas: {processed:N0}/{total:N0} postulantes";
+                if (offset >= total) break;
+            }
+
+            if (System.IO.File.Exists(statePath)) System.IO.File.Delete(statePath);
+            var savedNames = System.IO.Directory.EnumerateFiles(destination)
+                .Select(System.IO.Path.GetFileName)
+                .Where(name => name is not null && System.Text.RegularExpressions.Regex.IsMatch(
+                    name, @"^[0-9]{8}x?\.png$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .ToArray();
+            saved = savedNames.Length;
+            withPrints = savedNames.Select(name => name!.Substring(0, 8)).Distinct(StringComparer.Ordinal).Count();
+            MessageBox.Show($"Descarga terminada en:\n{destination}\n\nPostulantes con huellas: {withPrints:N0}\nArchivos guardados: {saved:N0}\nErrores: {failures:N0}",
+                "Descargar huellas", MessageBoxButton.OK,
+                failures == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"La descarga se interrumpió. Los archivos ya guardados permanecen en:\n{destination}\n\nGuardados: {saved:N0}\nErrores: {failures:N0}\n\n{ex.Message}",
+                "Descargar huellas", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            BtnDownloadPrints.IsEnabled = true;
+            BtnDownloadPrints.Content = originalContent;
+            TxtCount.Text = $"{_todos.Count} postulante(s)";
+        }
     }
 
     private async void BtnConsultarInscritos_Click(object sender, RoutedEventArgs e)
