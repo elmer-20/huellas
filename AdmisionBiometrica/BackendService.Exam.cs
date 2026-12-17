@@ -79,8 +79,11 @@ public partial class BackendService
                 continue;
             }
             if (!response.IsSuccessStatusCode)
-                throw new Exception(ExtraerError(await response.Content.ReadAsStringAsync(),
-                    (int)response.StatusCode, incluirCodigo: false));
+            {
+                var detail = ExtraerError(await response.Content.ReadAsStringAsync(),
+                    (int)response.StatusCode, incluirCodigo: false);
+                throw new Exception($"HTTP {(int)response.StatusCode} {response.ReasonPhrase}: {detail}");
+            }
             return await response.Content.ReadAsByteArrayAsync(timeout.Token);
         }
         throw new Exception("No se pudo revalidar la sesión de examen.");
@@ -256,8 +259,11 @@ public partial class BackendService
                 continue;
             }
             if (!response.IsSuccessStatusCode)
-                throw new Exception(ExtraerError(await response.Content.ReadAsStringAsync(timeout.Token),
-                    (int)response.StatusCode, incluirCodigo: false));
+            {
+                var detail = ExtraerError(await response.Content.ReadAsStringAsync(timeout.Token),
+                    (int)response.StatusCode, incluirCodigo: false);
+                throw new Exception($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} al descargar el ZIP: {detail}");
+            }
 
             await using var source = await response.Content.ReadAsStreamAsync(timeout.Token);
             await using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
