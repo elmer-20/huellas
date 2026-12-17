@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -21,7 +23,7 @@ from sqlalchemy import case, distinct, func, or_
 from sqlalchemy.orm import Session, load_only
 from starlette.background import BackgroundTask
 
-from .db import get_db
+from .db import get_db, SessionLocal
 from .config import settings
 from .exam_auth import create_session, exam_admin, exam_user, remote_json, exchange_session
 from .services.capture_storage import exam_capture_b64, save_exam_capture
@@ -34,6 +36,31 @@ from .services import audit
 from .services.process_ids import local_process_id
 
 router = APIRouter(prefix="/v2/exam", tags=["Examen"])
+
+_media_jobs: dict[str, dict] = {}
+_media_jobs_lock = threading.Lock()
+
+
+def _run_media_export_job(job_id: str, pid: int, actor: dict):
+    """Prepara el ZIP fuera de la solicitud que inició la exportación."""
+    from starlette.requests import Request
+
+    db = SessionLocal()
+    try:
+        scope = {"type": "http", "method": "GET", "path": f"/v2/exam/{pid}/media-export",
+                 "headers": [], "client": ("127.0.0.1", 0), "server": ("localhost", 80),
+                 "scheme": "http", "query_string": b"", "root_path": ""}
+        response = export_process_media(pid, Request(scope), actor, db)
+        disposition = response.headers.get("content-disposition", "")
+        match = re.search(r'filename="?([^";]+)', disposition)
+        with _media_jobs_lock:
+            _media_jobs[job_id].update(status="ready", path=response.path,
+                                       filename=match.group(1).strip() if match else Path(response.path).name)
+    except Exception as exc:
+        with _media_jobs_lock:
+            _media_jobs[job_id].update(status="error", error=str(exc)[:500])
+    finally:
+        db.close()
 
 
 def login_tenant(request: Request, db: Session):
@@ -171,6 +198,52 @@ def export_image(data: bytes, image_format: str) -> bytes | None:
             return output.getvalue()
     except (OSError, ValueError):
         return None
+
+
+@router.post("/{pid}/media-export/jobs", status_code=202)
+def start_media_export_job(pid: int, actor=Depends(exam_admin)):
+    job_id = str(uuid4())
+    with _media_jobs_lock:
+        _media_jobs[job_id] = {"tenant_id": actor["tenant_id"], "pid": pid,
+                               "status": "processing", "created": time.time()}
+    threading.Thread(target=_run_media_export_job, args=(job_id, pid, actor), daemon=True).start()
+    return {"job_id": job_id, "status": "processing"}
+
+
+def _get_media_job(job_id: str, actor: dict):
+    with _media_jobs_lock:
+        job = _media_jobs.get(job_id)
+        if not job or (job["status"] != "processing" and time.time() - job["created"] > 6 * 3600):
+            if job:
+                if job.get("path"):
+                    Path(job["path"]).unlink(missing_ok=True)
+                _media_jobs.pop(job_id, None)
+            raise HTTPException(404, "La preparación del ZIP venció. Inicie una nueva descarga.")
+        if job["tenant_id"] != actor["tenant_id"]:
+            raise HTTPException(404, "No se encontró la preparación del ZIP.")
+        return dict(job)
+
+
+@router.get("/media-export/jobs/{job_id}")
+def media_export_job_status(job_id: str, actor=Depends(exam_admin)):
+    job = _get_media_job(job_id, actor)
+    return {"job_id": job_id, "status": job["status"], "error": job.get("error")}
+
+
+def _cleanup_media_export_job(job_id: str, path: str):
+    Path(path).unlink(missing_ok=True)
+    with _media_jobs_lock:
+        _media_jobs.pop(job_id, None)
+
+
+@router.get("/media-export/jobs/{job_id}/download")
+def download_media_export_job(job_id: str, actor=Depends(exam_admin)):
+    job = _get_media_job(job_id, actor)
+    if job["status"] != "ready" or not Path(job["path"]).is_file():
+        raise HTTPException(409, "El ZIP todavía no está listo.")
+    return FileResponse(job["path"], media_type="application/zip", filename=job["filename"],
+                        headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(_cleanup_media_export_job, job_id, job["path"]))
 
 
 @router.get("/{pid}/media-export")

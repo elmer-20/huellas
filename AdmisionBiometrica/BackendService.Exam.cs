@@ -136,7 +136,7 @@ public partial class BackendService
         string? photoError = null;
         try
         {
-            reportStatus?.Invoke("Descargando fotos y huellas del servidor...");
+            reportStatus?.Invoke("El servidor está preparando el ZIP de fotos y huellas...");
             await DownloadExamMediaToFileAsync(processId, sourcePath, cancellationToken);
             var documentsResponse = await ExamGetAsync($"{processId}/media-export/dnis", cancellationToken);
             var documents = new List<string>();
@@ -246,9 +246,24 @@ public partial class BackendService
         await EnsureExamSessionAsync();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromHours(2));
+        var started = await ExamPostAsync($"{processId}/media-export/jobs", new { });
+        var jobId = started.GetProperty("job_id").GetString()
+            ?? throw new Exception("El servidor no devolvió el identificador de preparación del ZIP.");
+        string statusPath = $"media-export/jobs/{jobId}";
+        string downloadPath = $"media-export/jobs/{jobId}/download";
+        while (true)
+        {
+            timeout.Token.ThrowIfCancellationRequested();
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+            var status = await ExamGetAsync(statusPath, timeout.Token);
+            var state = status.GetProperty("status").GetString();
+            if (state == "error")
+                throw new Exception(status.TryGetProperty("error", out var error) ? error.GetString() : "No se pudo preparar el ZIP.");
+            if (state == "ready") break;
+        }
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{_baseUrl}/v2/exam/{processId}/media-export");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{_baseUrl}/v2/exam/{downloadPath}");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", App.ExamToken);
             AddDesktopKey(request.Headers);
             using var response = await _examHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);

@@ -108,7 +108,8 @@ include /opt/huellas/biometric-api/nginx/huellas-carpeta.conf;
 ```
 
 El proxy institucional debe encaminar HTTPS para `/biometrico/huellas/` a ese
-Nginx conservando el dominio y la ruta, y redirigir el HTTP público a HTTPS. El
+Nginx conservando el dominio y la ruta, y redirigir HTTP a HTTPS.
+También debe permitir al menos 30 minutos de espera para /biometrico/huellas/v2/exam/ (en Nginx, por ejemplo, `proxy_read_timeout 1800s`). La API arma el ZIP antes de iniciar la respuesta; un proxy con un límite menor puede devolver HTTP 504 mientras la API sigue trabajando. El Nginx local ya permite ese plazo. El
 portal queda en `https://biometrico.unap.edu.pe/biometrico/huellas/portal/` y
 el POST de integración en
 `https://biometrico.unap.edu.pe/biometrico/huellas/v2/biometria/consulta/huellas`.
