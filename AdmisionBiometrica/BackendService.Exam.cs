@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.IO;
 using System.IO.Compression;
+using System.Collections.Generic;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -121,54 +122,149 @@ public partial class BackendService
 
     public Task<byte[]> ExamTemplateAsync() => ExamRequestAsync("template", HttpMethod.Get);
 
-    public async Task<(byte[] Bytes, int PhotosRecovered, string? PhotoError)> ExamMediaArchiveAsync(int processId)
+    public async Task<(int PhotosRecovered, string? PhotoError)> ExamMediaArchiveAsync(
+        int processId, string destinationPath, Action<string>? reportStatus = null,
+        CancellationToken cancellationToken = default)
     {
-        var archiveBytes = await ExamRequestAsync($"{processId}/media-export", HttpMethod.Get,
-            timeoutDuration: TimeSpan.FromMinutes(30));
+        var unique = Guid.NewGuid().ToString("N");
+        var sourcePath = destinationPath + "." + unique + ".source.tmp";
+        var outputPath = destinationPath + "." + unique + ".ready.tmp";
         int photosRecovered = 0;
         string? photoError = null;
-        if (!App.PhotoPublicKeyRegistered)
+        try
         {
-            photoError = "El servicio de fotos no tiene registrada la clave pública RSA de esta sesión. Cierre sesión e inicie nuevamente.";
-        }
-        else
-        {
-            try
+            reportStatus?.Invoke("Descargando fotos y huellas del servidor...");
+            await DownloadExamMediaToFileAsync(processId, sourcePath, cancellationToken);
+            var documentsResponse = await ExamGetAsync($"{processId}/media-export/dnis", cancellationToken);
+            var documents = new List<string>();
+            var seenDocuments = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in documentsResponse.GetProperty("data").EnumerateArray())
             {
-                var index = await ExamGetAsync($"{processId}/media-export/dnis");
-                using var memory = new MemoryStream(archiveBytes.Length);
-                memory.Write(archiveBytes);
-                memory.Position = 0;
-                using (var archive = new ZipArchive(memory, ZipArchiveMode.Update))
+                var dni = item.GetString();
+                if (dni is { Length: 8 } && IsDni(dni) && seenDocuments.Add(dni)) documents.Add(dni);
+            }
+
+            if (!App.PhotoPublicKeyRegistered)
+                photoError = "El servicio de fotos no tiene registrada la clave pública RSA de esta sesión. Cierre sesión e inicie nuevamente.";
+
+            using (var sourceArchive = ZipFile.OpenRead(sourcePath))
+            using (var outputArchive = ZipFile.Open(outputPath, ZipArchiveMode.Create))
+            {
+                var documentSet = new HashSet<string>(documents, StringComparer.Ordinal);
+                var sourcePhotos = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+                foreach (var sourceEntry in sourceArchive.Entries)
                 {
-                    foreach (var item in index.GetProperty("data").EnumerateArray())
+                    const string photoFolder = "fotos/";
+                    var name = sourceEntry.FullName;
+                    if (name.StartsWith(photoFolder, StringComparison.OrdinalIgnoreCase) &&
+                        name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
                     {
-                        var dni = item.GetString();
-                        if (string.IsNullOrWhiteSpace(dni)) continue;
-                        try
+                        var dni = name.Substring(photoFolder.Length, name.Length - photoFolder.Length - 4);
+                        if (documentSet.Contains(dni))
                         {
-                            var photo = await GetFotoAsync(dni, processId);
-                            if (photo is not { Length: > 3 } || photo[0] != 0xff || photo[1] != 0xd8 || photo[2] != 0xff)
-                                continue;
-                            archive.GetEntry($"fotos/{dni}.jpg")?.Delete();
-                            var entry = archive.CreateEntry($"fotos/{dni}.jpg", CompressionLevel.Optimal);
-                            await using var output = entry.Open();
-                            await output.WriteAsync(photo);
-                            photosRecovered++;
-                        }
-                        catch (Exception ex)
-                        {
-                            photoError ??= ex.Message;
+                            sourcePhotos.TryAdd(dni, sourceEntry);
+                            if (App.PhotoPublicKeyRegistered) continue;
                         }
                     }
+
+                    await CopyZipEntryAsync(sourceEntry, outputArchive, cancellationToken);
                 }
-                archiveBytes = memory.ToArray();
+
+                if (App.PhotoPublicKeyRegistered)
+                {
+                    const int photoConcurrency = 8;
+                    for (int offset = 0; offset < documents.Count; offset += photoConcurrency)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var count = Math.Min(photoConcurrency, documents.Count - offset);
+                        var tasks = new Task<(string Dni, byte[]? Photo, string? Error)>[count];
+                        for (int i = 0; i < count; i++)
+                        {
+                            var dni = documents[offset + i];
+                            tasks[i] = DownloadPhotoAsync(dni);
+                        }
+                        var results = await Task.WhenAll(tasks);
+                        foreach (var result in results)
+                        {
+                            if (result.Error is not null) photoError ??= result.Error;
+                            var photo = result.Photo;
+                            if (photo is { Length: > 3 } && photo[0] == 0xff && photo[1] == 0xd8 && photo[2] == 0xff)
+                            {
+                                var entry = outputArchive.CreateEntry($"fotos/{result.Dni}.jpg", CompressionLevel.NoCompression);
+                                await using var output = entry.Open();
+                                await output.WriteAsync(photo, cancellationToken);
+                                photosRecovered++;
+                            }
+                            else if (sourcePhotos.TryGetValue(result.Dni, out var fallback))
+                            {
+                                await CopyZipEntryAsync(fallback, outputArchive, cancellationToken);
+                            }
+                        }
+                        if ((offset + count) % 80 == 0 || offset + count == documents.Count)
+                            reportStatus?.Invoke($"Recuperando fotos: {Math.Min(offset + count, documents.Count)}/{documents.Count}");
+                    }
+                }
             }
-            catch (Exception ex)
-            {
-                photoError ??= ex.Message;
-            }
+
+            File.Move(outputPath, destinationPath, overwrite: true);
+            return (photosRecovered, photoError);
         }
-        return (archiveBytes, photosRecovered, photoError);
+        finally
+        {
+            if (File.Exists(sourcePath)) File.Delete(sourcePath);
+            if (File.Exists(outputPath)) File.Delete(outputPath);
+        }
+
+        async Task<(string Dni, byte[]? Photo, string? Error)> DownloadPhotoAsync(string dni)
+        {
+            try { return (dni, await GetFotoAsync(dni, processId), null); }
+            catch (Exception ex) { return (dni, null, ex.Message); }
+        }
+
+        static bool IsDni(string value)
+        {
+            foreach (var character in value)
+                if (character is < '0' or > '9') return false;
+            return true;
+        }
+
+        static async Task CopyZipEntryAsync(ZipArchiveEntry source, ZipArchive target, CancellationToken cancellation)
+        {
+            var entry = target.CreateEntry(source.FullName, CompressionLevel.NoCompression);
+            if (source.FullName.EndsWith("/", StringComparison.Ordinal)) return;
+            await using var input = source.Open();
+            await using var output = entry.Open();
+            await input.CopyToAsync(output, 128 * 1024, cancellation);
+        }
+    }
+
+    private async Task DownloadExamMediaToFileAsync(int processId, string path, CancellationToken cancellationToken)
+    {
+        await EnsureExamSessionAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromHours(2));
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{_baseUrl}/v2/exam/{processId}/media-export");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", App.ExamToken);
+            AddDesktopKey(request.Headers);
+            using var response = await _examHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized && attempt == 0)
+            {
+                App.ExamToken = "";
+                await EnsureExamSessionAsync(force: true);
+                continue;
+            }
+            if (!response.IsSuccessStatusCode)
+                throw new Exception(ExtraerError(await response.Content.ReadAsStringAsync(timeout.Token),
+                    (int)response.StatusCode, incluirCodigo: false));
+
+            await using var source = await response.Content.ReadAsStreamAsync(timeout.Token);
+            await using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
+                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await source.CopyToAsync(file, 128 * 1024, timeout.Token);
+            return;
+        }
+        throw new Exception("No se pudo revalidar la sesión de examen para descargar el ZIP.");
     }
 }

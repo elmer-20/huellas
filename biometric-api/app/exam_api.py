@@ -1,7 +1,6 @@
 """API del día de examen: autenticación real, Excel, puerta y biometría."""
 import base64
 import binascii
-from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import os
@@ -19,7 +18,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import case, distinct, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 from starlette.background import BackgroundTask
 
 from .db import get_db
@@ -193,51 +192,48 @@ def export_process_media(pid: int, request: Request, actor=Depends(exam_admin), 
             for folder in ("huella_inscripcion", "huella_examen", "fotos"):
                 archive.writestr(folder + "/", b"")
             eligible = service.eligible_persons(db, tenant_id, pid).subquery()
-            candidates = (db.query(Persona, ExamAssignment)
-                          .outerjoin(ExamAssignment, (ExamAssignment.inquilino_id == tenant_id)
-                                     & (ExamAssignment.proceso_id == pid)
-                                     & (ExamAssignment.persona_id == Persona.id))
-                          .filter(Persona.inquilino_id == tenant_id, Persona.id.in_(eligible))
-                          .order_by(Persona.documento).all())
-            counts["postulantes"] = len(candidates)
+            candidate_query = (db.query(Persona.id, Persona.documento, ExamAssignment.foto_b64)
+                               .outerjoin(ExamAssignment, (ExamAssignment.inquilino_id == tenant_id)
+                                          & (ExamAssignment.proceso_id == pid)
+                                          & (ExamAssignment.persona_id == Persona.id))
+                               .filter(Persona.inquilino_id == tenant_id, Persona.id.in_(eligible)))
+            counts["postulantes"] = candidate_query.count()
 
-            def candidate_photo(row):
-                person, assignment = row
-                try:
-                    profile = admission_profile(process.codigo, person.documento, actor) or {}
-                    image = photo_bytes(profile.get("foto_url"))
-                    if image:
-                        return image
-                except Exception:
-                    pass
-                return photo_bytes(assignment.foto_b64) if assignment and assignment.foto_b64 else None
+            last_id = 0
+            while True:
+                batch = (candidate_query.filter(Persona.id > last_id)
+                         .order_by(Persona.id).limit(200).all())
+                if not batch:
+                    break
+                last_id = batch[-1][0]
+                for _, dni, stored_photo in batch:
+                    photo = photo_bytes(stored_photo) if stored_photo else None
+                    photo = export_image(photo, "JPEG") if photo else None
+                    if photo and re.fullmatch(r"\d{8}", dni or ""):
+                        archive.writestr(f"fotos/{dni}.jpg", photo)
+                        counts["fotos_postulantes"] += 1
+                    else:
+                        counts["fotos_postulantes_faltantes"] += 1
 
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                candidate_photos = list(pool.map(candidate_photo, candidates))
-            for (person, _), photo in zip(candidates, candidate_photos):
-                dni = person.documento
-                photo = export_image(photo, "JPEG") if photo else None
-                if photo and re.fullmatch(r"\d{8}", dni):
-                    safe_dni = dni
-                    name = f"fotos/{safe_dni}.jpg"
-                    archive.writestr(name, photo)
-                    counts["fotos_postulantes"] += 1
-                else:
-                    counts["fotos_postulantes_faltantes"] += 1
-
+            latest_prints = db.query(
+                Huella.id.label("id"),
+                func.row_number().over(
+                    partition_by=(Huella.persona_id, Huella.mano),
+                    order_by=(Huella.fecha_creacion.desc(), Huella.id.desc()),
+                ).label("position"),
+            ).filter(
+                Huella.inquilino_id == tenant_id, Huella.proceso_id == pid,
+                Huella.mano.in_(("derecha", "izquierda")),
+            ).subquery()
             prints = (db.query(Huella, Persona.documento)
                       .join(Persona, (Persona.id == Huella.persona_id)
                             & (Persona.inquilino_id == Huella.inquilino_id))
-                      .filter(Huella.inquilino_id == tenant_id, Huella.proceso_id == pid)
-                      .order_by(Persona.documento, Huella.fecha_creacion.desc(), Huella.id.desc()).all())
-            latest_hands = set()
+                      .join(latest_prints, latest_prints.c.id == Huella.id)
+                      .filter(latest_prints.c.position == 1)
+                      .options(load_only(Huella.id, Huella.persona_id, Huella.mano,
+                                         Huella.imagen_b64, Huella.imagen_path))
+                      .order_by(Persona.documento).yield_per(200))
             for fingerprint, dni in prints:
-                if fingerprint.mano not in ("derecha", "izquierda"):
-                    continue
-                hand_key = (fingerprint.persona_id, fingerprint.mano)
-                if hand_key in latest_hands:
-                    continue
-                latest_hands.add(hand_key)
                 counts["huellas_registradas"] += 1
                 try:
                     encoded = service.image_b64(fingerprint)
@@ -255,17 +251,25 @@ def export_process_media(pid: int, request: Request, actor=Depends(exam_admin), 
                 else:
                     counts["huellas_sin_imagen"] += 1
 
+            latest_attempts = db.query(
+                ExamAttempt.id.label("id"),
+                func.row_number().over(
+                    partition_by=ExamAttempt.persona_id,
+                    order_by=(ExamAttempt.fecha.desc(), ExamAttempt.id.desc()),
+                ).label("position"),
+            ).filter(
+                ExamAttempt.inquilino_id == tenant_id, ExamAttempt.proceso_id == pid,
+                ExamAttempt.estado == "verificado", ExamAttempt.persona_id.isnot(None),
+            ).subquery()
             attempts = (db.query(ExamAttempt, Persona.documento)
                         .outerjoin(Persona, (Persona.id == ExamAttempt.persona_id)
                                    & (Persona.inquilino_id == ExamAttempt.inquilino_id))
-                        .filter(ExamAttempt.inquilino_id == tenant_id, ExamAttempt.proceso_id == pid,
-                                ExamAttempt.estado == "verificado", ExamAttempt.persona_id.isnot(None))
-                        .order_by(ExamAttempt.fecha.desc(), ExamAttempt.id.desc()).all())
-            exported_exam_people = set()
+                        .join(latest_attempts, latest_attempts.c.id == ExamAttempt.id)
+                        .filter(latest_attempts.c.position == 1)
+                        .options(load_only(ExamAttempt.id, ExamAttempt.persona_id, ExamAttempt.mano,
+                                           ExamAttempt.documento_declarado, ExamAttempt.captura_b64))
+                        .order_by(ExamAttempt.id).yield_per(200))
             for attempt, dni in attempts:
-                if attempt.persona_id in exported_exam_people:
-                    continue
-                exported_exam_people.add(attempt.persona_id)
                 counts["capturas_examen"] += 1
                 try:
                     encoded = exam_capture_b64(attempt)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from .config import get_tenant_config, settings
@@ -1322,28 +1323,57 @@ def list_proceso_postulantes(
     if not proceso:
         raise HTTPException(404, f"Proceso {proceso_id} no encontrado")
     proceso_local = proceso.id
-    q = db.query(Inscripcion, Persona).join(Persona, Inscripcion.persona_id == Persona.id).filter(
-        Inscripcion.inquilino_id == tenant.id, Inscripcion.proceso_id == proceso_local
+    fingerprint_summary = db.query(
+        Huella.persona_id.label("persona_id"),
+        func.count(Huella.id).label("total"),
+        func.sum(case((Huella.estado_consistencia == "consistente", 1), else_=0)).label("consistentes"),
+        func.sum(case((Huella.estado_consistencia == "observado", 1), else_=0)).label("observadas"),
+    ).filter(
+        Huella.inquilino_id == tenant.id, Huella.proceso_id == proceso_local,
+    ).group_by(Huella.persona_id).subquery()
+
+    photo_person_ids = set()
+    try:
+        photo_root = Path(settings.STORAGE_DIR) / str(tenant.id)
+        if photo_root.is_dir():
+            for folder in photo_root.iterdir():
+                if not folder.is_dir():
+                    continue
+                try:
+                    person_id = int(folder.name)
+                    if next(folder.iterdir(), None) is not None:
+                        photo_person_ids.add(person_id)
+                except (ValueError, OSError):
+                    continue
+    except OSError:
+        pass
+
+    q = db.query(
+        Inscripcion, Persona, fingerprint_summary.c.total,
+        fingerprint_summary.c.consistentes, fingerprint_summary.c.observadas,
+    ).join(Persona, Inscripcion.persona_id == Persona.id).outerjoin(
+        fingerprint_summary, fingerprint_summary.c.persona_id == Persona.id,
+    ).filter(
+        Inscripcion.inquilino_id == tenant.id, Inscripcion.proceso_id == proceso_local,
     )
-    rows = q.order_by(Inscripcion.fecha_creacion.desc()).all()
+    evidence = fingerprint_summary.c.persona_id.isnot(None)
+    if photo_person_ids:
+        evidence = or_(evidence, Persona.id.in_(photo_person_ids))
+    q = q.filter(evidence)
+    total = q.order_by(None).count()
+    rows = q.order_by(Inscripcion.fecha_creacion.desc()).offset(offset).limit(limit).all()
+    page_person_ids = [pers.id for _, pers, *_ in rows]
     fingerprints = db.query(Huella).filter(
         Huella.inquilino_id == tenant.id, Huella.proceso_id == proceso_local,
-    ).all() if rows else []
+        Huella.persona_id.in_(page_person_ids),
+    ).all() if page_person_ids else []
     fingerprints_by_person = {}
     for fingerprint in fingerprints:
         fingerprints_by_person.setdefault(fingerprint.persona_id, []).append(fingerprint)
     data = []
-    for insc, pers in rows:
+    for insc, pers, huellas_total, huellas_consistentes, huellas_observadas in rows:
         huellas = fingerprints_by_person.get(pers.id, [])
-        # foto existe si hay imagen en storage o persona tiene alguna huella con imagen_path
-        tiene_foto = False
-        try:
-            foto_path = Path(settings.STORAGE_DIR) / str(tenant.id) / str(pers.id)
-            tiene_foto = foto_path.exists() and any(foto_path.iterdir())
-        except: pass
-        if not huellas and not tiene_foto:
-            continue
-        # fallback: verificar vía pixel? no, solo local
+        tiene_foto = pers.id in photo_person_ids
         data.append({
             "persona_id": pers.id,
             "documento": pers.documento,
@@ -1352,15 +1382,14 @@ def list_proceso_postulantes(
             "proceso_id": external_process_id(proceso),
             "etapa": insc.etapa,
             "estado_inscripcion": insc.estado,
-            "huellas_total": len(huellas),
-            "huellas_consistentes": sum(1 for h in huellas if h.estado_consistencia == "consistente"),
-            "huellas_observadas": sum(1 for h in huellas if h.estado_consistencia == "observado"),
+            "huellas_total": int(huellas_total or 0),
+            "huellas_consistentes": int(huellas_consistentes or 0),
+            "huellas_observadas": int(huellas_observadas or 0),
             "huellas_por_dedo": [{"mano": h.mano, "dedo": h.dedo, "estado": h.estado_consistencia} for h in huellas],
             "tiene_foto": tiene_foto,
             "fecha_inscripcion": insc.fecha_creacion,
         })
-    total = len(data)
-    return {"total": total, "proceso_id": external_process_id(proceso), "data": data[offset:offset + limit]}
+    return {"total": total, "proceso_id": external_process_id(proceso), "data": data}
 
 
 # ─── Sincronización offline (pull incremental + push batch) ──────────────────

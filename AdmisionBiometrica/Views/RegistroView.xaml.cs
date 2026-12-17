@@ -269,7 +269,8 @@ public partial class RegistroView : UserControl
     private async void RegistroView_Loaded(object sender, RoutedEventArgs e)
     {
         await CargarProcesos();
-        _ = CargarCamaras();
+        await CargarCamaras();
+        IniciarCamara();
         // Cargar config incluir_observadas del tenant
         try
         {
@@ -1560,7 +1561,7 @@ public partial class RegistroView : UserControl
         }
 
         _cameraRunning = true;
-        _cameraTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _cameraTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _cameraTimer.Tick += CamaraTick;
         _cameraTimer.Start();
 
@@ -2397,8 +2398,7 @@ public partial class RegistroView : UserControl
     {
         LogConsola("Limpiando formulario para la siguiente persona...");
 
-        // Detener cámara si está activa
-        if (_cameraRunning) DetenerCamara();
+        // Mantener la cámara encendida para el siguiente registro.
 
         // Limpiar imágenes
         ImgFoto.Source = null;

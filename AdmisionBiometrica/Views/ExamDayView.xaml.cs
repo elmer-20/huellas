@@ -715,12 +715,9 @@ public partial class ExamDayView : UserControl
         }
 
         Status.Text = "Preparando fotos y huellas del proceso…";
-        var export = await _backend.ExamMediaArchiveAsync(process.Id);
-        var archiveBytes = export.Bytes;
-        await File.WriteAllBytesAsync(dialog.FileName, archiveBytes);
-
-        using var memory = new MemoryStream(archiveBytes, writable: false);
-        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+        var export = await _backend.ExamMediaArchiveAsync(process.Id, dialog.FileName,
+            message => Status.Text = message);
+        using var archive = ZipFile.OpenRead(dialog.FileName);
         int photos = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("fotos/", StringComparison.Ordinal));
         int enrollmentPrints = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("huella_inscripcion/", StringComparison.Ordinal));
         int examPrints = archive.Entries.Count(entry => !entry.FullName.EndsWith("/") && entry.FullName.StartsWith("huella_examen/", StringComparison.Ordinal));
