@@ -3,6 +3,7 @@
 import base64
 import binascii
 import json
+import re
 import shutil
 import threading
 import time
