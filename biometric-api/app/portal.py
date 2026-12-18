@@ -4,13 +4,16 @@ import base64
 import binascii
 import json
 import shutil
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Literal
 from urllib.parse import urlsplit
-from zipfile import ZipFile
+from uuid import uuid4
+from zipfile import ZIP_STORED, ZipFile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -21,7 +24,7 @@ from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from .config import settings
-from .db import get_db
+from .db import get_db, SessionLocal
 from .exam_api import AdmissionStatusBody, admission_profile, fetch_photo, refresh_admission_statuses
 from .exam_auth import create_session, read_session, remote_json, session_key
 from .exam_models import AdmissionStatus, ExamAttempt
@@ -36,6 +39,8 @@ router = APIRouter(prefix="/portal", tags=["Portal administrativo"])
 root = Path(__file__).resolve().parent
 cookie = "biometric_portal"
 private = {"Cache-Control": "no-store"}
+_fingerprint_export_jobs: dict[str, dict] = {}
+_fingerprint_export_lock = threading.Lock()
 
 
 def process_people_with_evidence(db: Session, tenant_id: int, process_id: int, people):
@@ -116,6 +121,108 @@ def portal_action(request: Request):
         raise HTTPException(403, "Solicitud del portal no válida.")
 
 
+def _build_fingerprint_export(job_id: str, external_process_id: int, actor: dict, request_info: dict):
+    db = SessionLocal()
+    temporary_path = None
+    try:
+        tid = actor["tenant_id"]
+        process_id = local_process_id(db, tid, external_process_id)
+        process = db.get(Proceso, process_id)
+        if process is None:
+            raise HTTPException(404, "Proceso no encontrado.")
+        folder = f"huellas_{process.codigo}"
+        enrolled = (db.query(Persona.id, Persona.documento)
+                    .join(Inscripcion, (Inscripcion.persona_id == Persona.id)
+                          & (Inscripcion.inquilino_id == Persona.inquilino_id)
+                          & (Inscripcion.proceso_id == process_id))
+                    .filter(Persona.inquilino_id == tid, Inscripcion.inquilino_id == tid))
+        total = enrolled.count()
+        with NamedTemporaryFile(suffix=".zip", delete=False) as temporary:
+            temporary_path = temporary.name
+
+        files = errors = processed = 0
+        with ZipFile(temporary_path, "w", compression=ZIP_STORED) as archive:
+            archive.writestr(folder + "/", b"")
+            for offset in range(0, total, 200):
+                people = (enrolled.order_by(Persona.documento, Persona.id)
+                          .offset(offset).limit(200).all())
+                person_ids = [person_id for person_id, _ in people]
+                image_by_person = {person_id: {} for person_id in person_ids}
+                chosen_hands = {person_id: set() for person_id in person_ids}
+                prints = (db.query(Huella)
+                          .filter(Huella.inquilino_id == tid, Huella.proceso_id == process_id,
+                                  Huella.persona_id.in_(person_ids), Huella.mano.in_(exam_day.HANDS))
+                          .order_by(Huella.persona_id, Huella.mano,
+                                    Huella.fecha_creacion.desc(), Huella.id.desc()).all()) if person_ids else []
+                for fingerprint in prints:
+                    person_id, hand = fingerprint.persona_id, fingerprint.mano
+                    if hand in chosen_hands[person_id] or capture_type(fingerprint.etapa) != "inscripcion":
+                        continue
+                    chosen_hands[person_id].add(hand)
+                    try:
+                        encoded = exam_day.image_b64(fingerprint)
+                        image = base64.b64decode(encoded, validate=True) if encoded else None
+                    except (ValueError, TypeError, binascii.Error, OSError):
+                        image = None
+                    if image:
+                        image_by_person[person_id][hand] = image
+                    else:
+                        errors += 1
+
+                for person_id, dni in people:
+                    if not re.fullmatch(r"[0-9]{8}", dni or ""):
+                        continue
+                    for hand, suffix in (("derecha", ""), ("izquierda", "x")):
+                        image = image_by_person[person_id].get(hand)
+                        if image:
+                            archive.writestr(f"{folder}/{dni}{suffix}.png", image)
+                            files += 1
+                processed = min(offset + len(people), total)
+                with _fingerprint_export_lock:
+                    _fingerprint_export_jobs[job_id].update(processed=processed, total=total,
+                                                            files=files, errors=errors)
+
+        audit.log_event(db, tenant_id=tid, actor=actor["email"] or actor["name"],
+                        endpoint=f"/portal/api/procesos/{external_process_id}/huellas-export",
+                        accion="exportar_huellas_inscripcion_zip", alcance=str(external_process_id),
+                        ip=request_info.get("ip"), agente_usuario=request_info.get("user_agent"),
+                        request_id=request_info.get("request_id"),
+                        metadatos={"postulantes": processed, "archivos": files, "errores": errors})
+        db.commit()
+        with _fingerprint_export_lock:
+            _fingerprint_export_jobs[job_id].update(status="ready", path=temporary_path,
+                                                     filename=f"{folder}.zip")
+    except Exception as exc:
+        if temporary_path:
+            Path(temporary_path).unlink(missing_ok=True)
+        with _fingerprint_export_lock:
+            job = _fingerprint_export_jobs.get(job_id)
+            if job:
+                job.update(status="error", error=str(exc)[:500])
+    finally:
+        db.close()
+
+
+def _fingerprint_export_job(job_id: str, actor: dict):
+    with _fingerprint_export_lock:
+        job = _fingerprint_export_jobs.get(job_id)
+        if not job or (job["status"] != "processing" and time.time() - job["created"] > 6 * 3600):
+            if job:
+                if job.get("path"):
+                    Path(job["path"]).unlink(missing_ok=True)
+                _fingerprint_export_jobs.pop(job_id, None)
+            raise HTTPException(404, "La exportación venció. Inicie una nueva descarga.")
+        if job["tenant_id"] != actor["tenant_id"]:
+            raise HTTPException(404, "No se encontró la exportación.")
+        return dict(job)
+
+
+def _cleanup_fingerprint_export(job_id: str, path: str):
+    Path(path).unlink(missing_ok=True)
+    with _fingerprint_export_lock:
+        _fingerprint_export_jobs.pop(job_id, None)
+
+
 @router.get("/", include_in_schema=False)
 def home():
     return FileResponse(root / "portal_ui/index.html", headers={
@@ -180,6 +287,47 @@ def processes(actor=Depends(portal_user), db: Session = Depends(get_db)):
               reverse=True)
     return JSONResponse([{"id": int(p.codigo), "codigo": p.codigo, "nombre": p.nombre, "estado": p.estado} for p in rows],
                         headers=private)
+
+
+@router.post("/api/procesos/{process_id}/huellas-export/jobs", dependencies=[Depends(portal_action)])
+def start_fingerprint_export(process_id: int, request: Request, actor=Depends(portal_user),
+                             db: Session = Depends(get_db)):
+    process_local_id = local_process_id(db, actor["tenant_id"], process_id)
+    process = db.get(Proceso, process_local_id)
+    if process is None:
+        raise HTTPException(404, "Proceso no encontrado.")
+    job_id = str(uuid4())
+    with _fingerprint_export_lock:
+        if any(job["tenant_id"] == actor["tenant_id"] and job["process_id"] == process_id
+               and job["status"] == "processing" for job in _fingerprint_export_jobs.values()):
+            raise HTTPException(409, "Ya se está preparando un ZIP de huellas para este proceso.")
+        _fingerprint_export_jobs[job_id] = {
+            "tenant_id": actor["tenant_id"], "process_id": process_id, "status": "processing",
+            "created": time.time(), "processed": 0, "total": 0, "files": 0, "errors": 0,
+        }
+    request_info = {"ip": request.client.host if request.client else None,
+                    "user_agent": request.headers.get("user-agent"),
+                    "request_id": getattr(request.state, "request_id", None)}
+    threading.Thread(target=_build_fingerprint_export,
+                     args=(job_id, process_id, actor, request_info), daemon=True).start()
+    return JSONResponse({"job_id": job_id, "status": "processing"}, status_code=202, headers=private)
+
+
+@router.get("/api/huellas-export/jobs/{job_id}")
+def fingerprint_export_status(job_id: str, actor=Depends(portal_user)):
+    job = _fingerprint_export_job(job_id, actor)
+    return JSONResponse({key: job.get(key) for key in
+                         ("status", "processed", "total", "files", "errors", "error")}, headers=private)
+
+
+@router.get("/api/huellas-export/jobs/{job_id}/download")
+def download_fingerprint_export(job_id: str, actor=Depends(portal_user)):
+    job = _fingerprint_export_job(job_id, actor)
+    if job["status"] != "ready" or not Path(job["path"]).is_file():
+        raise HTTPException(409, "El ZIP todavía no está listo.")
+    return FileResponse(job["path"], media_type="application/zip", filename=job["filename"],
+                        headers=private,
+                        background=BackgroundTask(_cleanup_fingerprint_export, job_id, job["path"]))
 
 
 @router.put("/api/procesos/{process_id}", dependencies=[Depends(portal_action)])

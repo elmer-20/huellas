@@ -22,6 +22,7 @@ const processForm = byId("edit-process-form");
 let editedProcess;
 let syncing = false;
 const syncButtons = [...document.querySelectorAll("[data-sync]")];
+const downloadPrintsButton = byId("download-prints");
 
 byId("open-download").addEventListener("click", () => {
   if (!downloadDialog.open) downloadDialog.showModal();
@@ -35,7 +36,36 @@ byId("confirm-download").addEventListener("click", () => {
 
 function syncButtonState() {
   for (const button of syncButtons) button.disabled = syncing || !workProcess.value;
+  downloadPrintsButton.disabled = syncing || !workProcess.value;
 }
+
+downloadPrintsButton.addEventListener("click", async () => {
+  const process = workProcess.value;
+  if (!process || downloadPrintsButton.disabled) return;
+  downloadPrintsButton.disabled = true;
+  const original = downloadPrintsButton.textContent;
+  byId("list-status").textContent = "Solicitando exportación de huellas…";
+  try {
+    const started = await api(`/procesos/${process}/huellas-export/jobs`, "POST", {});
+    let result;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      result = await api(`/huellas-export/jobs/${started.job_id}`);
+      if (result.status === "processing") {
+        downloadPrintsButton.textContent = `Preparando ${result.processed.toLocaleString()}/${result.total.toLocaleString()} · ${result.files.toLocaleString()} imágenes`;
+        byId("list-status").textContent = `Preparando huellas: ${result.processed.toLocaleString()}/${result.total.toLocaleString()} postulantes`;
+      }
+    } while (result.status === "processing");
+    if (result.status !== "ready") throw new Error(result.error || "No se pudo preparar el archivo de huellas.");
+    byId("list-status").textContent = `ZIP listo: ${result.files.toLocaleString()} imágenes. Iniciando descarga…`;
+    window.location.assign(`api/huellas-export/jobs/${started.job_id}/download`);
+  } catch (error) {
+    byId("list-status").textContent = error.message;
+  } finally {
+    downloadPrintsButton.disabled = false;
+    downloadPrintsButton.textContent = original;
+  }
+});
 
 async function api(path, method = "GET", data) {
   const response = await fetch("api" + path, {
